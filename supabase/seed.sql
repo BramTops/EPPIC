@@ -1,1 +1,2 @@
--- M1 intentionally has no application data or synthetic users to seed.
+-- M2 intentionally seeds no events or synthetic Auth users.
+-- Create invited local hosts through Studio so Auth remains the source of identity.

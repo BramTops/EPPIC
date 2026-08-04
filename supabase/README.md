@@ -12,11 +12,29 @@ This project uses imperative, hand-reviewed migrations.
 
 The local `event-photos` bucket is declared in `config.toml`. It is private,
 accepts only `image/webp`, and limits each object to 5 MiB. Realtime and local
-analytics are disabled because they are outside M1.
+analytics are disabled because they are outside the lean beta.
 
-## Future server-only table convention
+## M2 host access
 
-Every application-table migration in M2 and later must keep its table in an
+Public email sign-up is disabled in `config.toml`. Hosts must exist in Supabase
+Auth before the browser passwordless flow will send a magic link or one-time
+code. The application also calls `signInWithOtp` with `shouldCreateUser: false`
+so this boundary is enforced by both local Auth configuration and the client.
+
+For local development, start Supabase, open Studio at `http://127.0.0.1:54323`,
+and invite or create the test host under Authentication. Mail is captured by
+Mailpit at `http://127.0.0.1:54324`; the M2 magic-link template includes both a
+clickable link and a six-digit code. Keep a second local Auth user available for
+the wrong-owner authorization check.
+
+For a managed project, disable public email sign-up, allow the exact production
+and preview `/auth/callback` redirects needed for the test, and invite beta hosts
+manually in the Supabase dashboard. Do not send invitations to external hosts
+until M5 configures and verifies Resend custom SMTP.
+
+## Server-only table convention
+
+Every application-table migration must keep its table in an
 exposed schema used by the server `supabase-js` client and include all of these
 controls in the same migration:
 
@@ -29,8 +47,8 @@ alter table public.example enable row level security;
 
 Grant sequence privileges to `service_role` only when a table uses sequences.
 The server secret maps to `service_role`, which bypasses RLS; Vercel Functions
-must perform authorization before using the data client. M1 creates no
-application tables and no browser policies.
+must perform authorization before using the data client. M2 applies this model
+to `public.events` and creates no browser policies.
 
 ## Managed project setup
 
