@@ -23,8 +23,17 @@ try {
     const response = await fetch(`${origin}/api/${endpoint}`)
     const body = (await response.json()) as Record<string, unknown>
 
-    if (response.status !== 200 || body.endpoint !== endpoint || body.ok !== true) {
+    if (endpoint === 'events') {
+      const error = body.error as Record<string, unknown> | undefined
+      if (response.status !== 401 || error?.code !== 'unauthorized') {
+        throw new Error('Local development adapter did not preserve M2 events authorization')
+      }
+    } else if (response.status !== 200 || body.endpoint !== endpoint || body.ok !== true) {
       throw new Error(`Local development adapter failed for /api/${endpoint}`)
+    }
+
+    if (response.headers.get('cache-control') !== 'no-store') {
+      throw new Error(`Local development adapter returned a cacheable /api/${endpoint} response`)
     }
   }
 

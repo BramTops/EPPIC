@@ -1,3 +1,3 @@
-import { createFoundationHandler } from '../server/http.js'
+import { createEventsHandler } from '../server/events-handler.js'
 
-export default createFoundationHandler('events')
+export default createEventsHandler()
