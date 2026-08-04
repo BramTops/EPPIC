@@ -33,7 +33,7 @@
 - [x] (2026-08-04 23:06Z) Staged and committed uncommitted documentation/plan changes (`80ded03`).
 - [x] (2026-08-04 23:06Z) Ran verification gate `npm run verify` (all checks passed).
 - [x] (2026-08-04 23:06Z) Merged `codex/m2-host-events` into `main` (fast-forward to `80ded03`).
-- [ ] (2026-08-04 23:07Z) Branch `codex/m2-host-events` pending removal (waiting on remote push / user preference).
+- [x] (2026-08-04 23:09Z) Pushed `main` to `origin/main` and deleted `codex/m2-host-events` locally and remotely.
 
 ## Outcomes & Retrospective
 
