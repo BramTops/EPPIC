@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.vercel/
+supabase/.branches/
+supabase/.temp/
+
+.env
+.env.*
+!.env.example
+
+*.local
+*.log

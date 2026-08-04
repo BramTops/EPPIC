@@ -1,0 +1,1 @@
+-- M1 intentionally has no application data or synthetic users to seed.

@@ -1,0 +1,56 @@
+{
+  "name": "eppic",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "dev:web": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -b",
+    "lint": "eslint .",
+    "verify:boundaries": "tsx scripts/verify-boundaries.ts",
+    "verify:function-builds": "tsx scripts/verify-function-builds.ts",
+    "verify:functions": "tsx scripts/verify-functions.ts",
+    "verify:config": "tsx scripts/verify-config.ts",
+    "verify:dev-server": "tsx scripts/verify-dev-server.ts",
+    "verify:routes": "tsx scripts/verify-routes.ts",
+    "verify:secrets": "tsx scripts/verify-secrets.ts",
+    "verify": "npm run typecheck && npm run lint && npm run verify:boundaries && npm run verify:function-builds && npm run verify:functions && npm run verify:config && npm run build && npm run verify:dev-server && npm run verify:routes && npm run verify:secrets",
+    "supabase:start": "supabase start",
+    "supabase:stop": "supabase stop",
+    "supabase:status": "supabase status",
+    "supabase:reset": "supabase db reset --local",
+    "supabase:migrations": "supabase migration list --local"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "2.112.0",
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "26.1.2",
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.4",
+    "@vitejs/plugin-react": "6.0.5",
+    "eslint": "10.0.2",
+    "esbuild": "0.28.1",
+    "globals": "17.9.0",
+    "smol-toml": "1.7.1",
+    "supabase": "2.111.0",
+    "tsx": "4.23.5",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.65.0",
+    "vite": "8.2.0"
+  },
+  "allowScripts": {
+    "esbuild@0.27.7": true,
+    "esbuild@0.27.0": true,
+    "esbuild@0.28.1": true
+  }
+}
