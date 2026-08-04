@@ -2,45 +2,30 @@
 
 Requirements for execution plans ("plans"). A plan is a self-contained specification and progress log enabling any agent or human novice to deliver a feature or system change end-to-end without prior repo context.
 
+All plan files MUST be created in: `.agents/plans/<plan-name>.md`
+
 ---
 
 ## Core Rules
 
-* **Zero-context self-containment:** Include all necessary repository context, paths, signatures, and commands. Assume zero prior memory.
-* **Living document:** Continuously update `Progress`, `Surprises & Discoveries`, `Decision Log`, and `Outcomes & Retrospective`.
-* **Observable outcomes:** Define acceptance by verifiable system behavior, CLI output, or HTTP response—not just compiling code.
-* **Plain terminology:** Define technical terms immediately on first use or omit them.
-* **Stand-alone Markdown:** Standard `.md` format. Do not wrap entire plan file in outer triple-backtick fences. Use standard indented code blocks for diffs and transcripts inside the plan.
-* **High density:** Use concise prose for Purpose/Context. Use bullets, tables, and structured lists for steps, files, and dependencies.
-
----
-
-## Execution Workflow
-
-1. **Read & Refresh:** Follow `PLANS.md` strictly. Re-read source material and repo files carefully.
-2. **Draft Plan:** Start from skeleton below. Populate Purpose, Context, Work Plan, Concrete Steps, and Validation before starting work.
-3. **Autonomous Execution:** Work sequentially through milestones. Do not prompt user for "next steps" during execution.
-4. **Living Log:** At stopping points or milestone ends, update `Progress` with timestamps, record decisions in `Decision Log`, and document unexpected findings in `Surprises & Discoveries`.
-5. **Validation:** Run exact commands. Verify expected outputs and test pass/fail states. Record evidence.
+* **Storage Location:** Save all plan files under `.agents/plans/` (e.g., `.agents/plans/m2-host-access.md`).
+* **Zero-Context Self-Containment:** Include all necessary repository context, file paths, and behavioral contracts. Point to specific documentation under `/docs` when applicable.
+* **Token Efficiency & High Density:** Keep plans lean. Use compact bullet lists, tables, and clickable `file://` links. Do not paste raw multi-line stdout dumps, code blocks, or full interface definitions.
+* **Implicit Standard Verification:** Omit per-step standard build/test commands (e.g., `Run: npm test`). Rely on the project-level `Verification Gate` (e.g., `npm run verify`). Only specify explicit commands if non-standard or custom (e.g., `npm run supabase:reset`).
+* **Living Document:** Continuously update `Living Log` (timestamps, single-line decisions, discoveries) and `Outcomes & Retrospective`.
+* **Observable Outcomes:** Define acceptance by verifiable system behavior, API contracts, or HTTP responses.
 
 ---
 
 ## Required Plan Structure
 
-Each plan MUST contain these mandatory sections:
+Each plan MUST contain these 5 consolidated sections:
 
-* `Purpose / Big Picture`: 2-3 sentences on user-visible value and verification method.
-* `Progress`: Checkbox list of granular tasks with timestamps (`[x] (YYYY-MM-DD HH:MMZ) Task`).
-* `Surprises & Discoveries`: Unexpected behavior, bugs, optimizer insights with short evidence snippets.
-* `Decision Log`: Log of design choices (Decision, Rationale, Date/Author).
-* `Outcomes & Retrospective`: Summary of results, remaining gaps, and lessons learned upon milestone completion.
-* `Context and Orientation`: Full repo-relative file paths, key modules, term definitions.
-* `Plan of Work`: Edits and additions structured by file and function.
-* `Concrete Steps`: Exact CLI commands, working directories, and expected output transcripts.
-* `Validation and Acceptance`: Verifiable behavioral inputs/outputs and test command results.
-* `Idempotence and Recovery`: Safe retry paths, cleanup, and rollback steps.
-* `Artifacts and Notes`: Essential diffs, logs, and transcripts.
-* `Interfaces and Dependencies`: Explicit signatures, types, and library paths.
+1. `Purpose & References`: 2-sentence user value summary + direct links to relevant `/docs` specifications.
+2. `Context & Architecture`: High-level starting state, key file/type links, and primary project `Verification Gate`.
+3. `Execution Plan & Contracts`: Task breakdown by component, target files, exact behavioral contracts/invariants, and custom non-standard commands (if any).
+4. `Living Log`: Checkbox list of tasks with timestamps (`[x] (YYYY-MM-DD HH:MMZ) Task`), plus single-line decision and surprise entries.
+5. `Outcomes & Retrospective`: Summary of results, remaining gaps, and lessons learned upon milestone completion.
 
 ---
 
@@ -49,89 +34,38 @@ Each plan MUST contain these mandatory sections:
 ```md
 # <Short, Action-Oriented Title>
 
-This plan is a living document. Maintain sections `Progress`, `Surprises & Discoveries`, `Decision Log`, and `Outcomes & Retrospective` continuously.
+## Purpose & References
+* **Goal**: Explain user value in 2-3 sentences. Describe user-visible behavior enabled and how to verify it.
+* **Doc References**:
+  * Product Spec: [`docs/product-brief.md#section`](file:///c:/Users/bram/OneDrive/Projects/EPPIC/docs/product-brief.md)
+  * Architecture Roadmap: [`docs/implementation-roadmap.md`](file:///c:/Users/bram/OneDrive/Projects/EPPIC/docs/implementation-roadmap.md)
 
-Reference: `PLANS.md`
+## Context & Architecture
+* **Current State**: Brief summary of starting codebase state and architecture.
+* **Key Files & Types**:
+  * [`src/foo/bar.ts`](file:///c:/Users/bram/OneDrive/Projects/EPPIC/src/foo/bar.ts): Handler / component logic.
+  * [`api/v1/endpoint.ts`](file:///c:/Users/bram/OneDrive/Projects/EPPIC/api/v1/endpoint.ts): Endpoint handler.
+* **Verification Gate**: `npm run verify`
 
-## Purpose / Big Picture
+## Execution Plan & Contracts
 
-Explain user value in 2-3 sentences. Describe user-visible behavior enabled and how to see it working.
+1. **[Component / Module Name]**: Description of task.
+   * **Target**: [`path/to/file.ext`](file:///c:/Users/bram/OneDrive/Projects/EPPIC/path/to/file.ext)
+   * **Behavioral Contract**: Inputs, state transitions, HTTP status codes, error handling rules.
+   * **Custom Action**: `<command>` *(Only if non-standard / custom action required)*
 
-## Progress
+2. **[Component / Module Name]**: Description of task.
+   * **Target**: [`path/to/file.ext`](file:///c:/Users/bram/OneDrive/Projects/EPPIC/path/to/file.ext)
+   * **Behavioral Contract**: Explicit behavior, parameters, response format.
 
-- [x] (2026-08-04 18:00Z) Example completed step.
+## Living Log
+
+- [x] (2026-08-04 18:00Z) Initial baseline gate passed.
 - [ ] Example incomplete step.
-- [ ] Example partially completed step (completed: X; remaining: Y).
-
-## Surprises & Discoveries
-
-- Observation: ...
-  Evidence: ...
-
-## Decision Log
-
-- Decision: ...
-  Rationale: ...
-  Date/Author: ...
+  > Decision: Single-line choice & rationale.
+  > Surprise: Single-line observation & evidence snippet.
 
 ## Outcomes & Retrospective
 
-Summary of results, gaps, and lessons learned.
-
-## Context and Orientation
-
-* **Current State:** Brief summary of starting codebase state.
-* **Key Files:**
-  * `src/foo/bar.ts`: Description of module role.
-  * `api/v1/endpoint.ts`: Endpoint handler.
-* **Definitions:**
-  * `Term`: Plain language definition.
-
-## Plan of Work
-
-### [Component / Module Name]
-- **File:** `path/to/file.ext`
-- **Action:** Insert/modify function `foo()` to handle `bar`.
-
-## Concrete Steps
-
-* **Working Directory:** `./`
-* **Command:** `npm test`
-* **Expected Output:**
-  ```
-  PASS src/foo.test.ts
-  ```
-
-## Validation and Acceptance
-
-* **Behavioral Check:** Run `<command>` -> expect `<output>`.
-* **Automated Tests:** Run `<test command>` -> `<N> passed`. New test `<name>` fails before change, passes after.
-
-## Idempotence and Recovery
-
-* **Idempotency:** Re-running commands is safe / non-destructive.
-* **Rollback:** Step to undo partial changes if command fails.
-
-## Artifacts and Notes
-
-Concise diffs or log transcripts proving success.
-
-## Interfaces and Dependencies
-
-* **Target Module:** `src/types/index.ts`
-* **Signatures:**
-  ```typescript
-  export interface Planner {
-    plan(observed: Observed): Action[];
-  }
-  ```
+Summary of results, gaps, and lessons learned upon milestone completion.
 ```
-
----
-
-## Plan Revisions
-
-When revising a plan:
-1. Update affected sections (`Progress`, `Plan of Work`, `Decision Log`).
-2. Add revision entry at bottom of plan:
-   * **Revision (YYYY-MM-DD):** Summary of change and rationale.
