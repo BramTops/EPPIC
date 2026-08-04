@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 
-import { getServerEnvironment } from './env.ts'
+import { getServerEnvironment } from './env.js'
 
 let serverClient: SupabaseClient | undefined
 

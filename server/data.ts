@@ -1,3 +1,3 @@
-import { getServerSupabaseClient } from './supabase.ts'
+import { getServerSupabaseClient } from './supabase.js'
 
 export const getServerDataClient = getServerSupabaseClient

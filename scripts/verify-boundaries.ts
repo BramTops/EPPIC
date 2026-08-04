@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 
-import { assertBrowserImportAllowed } from '../build/browser-server-boundary.ts'
+import { assertBrowserImportAllowed } from '../build/browser-server-boundary.js'
 
 const projectRoot = process.cwd()
 const sourceRoot = path.join(projectRoot, 'src')

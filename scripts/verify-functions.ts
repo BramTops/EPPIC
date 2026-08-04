@@ -1,8 +1,8 @@
-import events from '../api/events.ts'
-import join from '../api/join.ts'
-import photos from '../api/photos.ts'
-import show from '../api/show.ts'
-import uploads from '../api/uploads.ts'
+import events from '../api/events.js'
+import join from '../api/join.js'
+import photos from '../api/photos.js'
+import show from '../api/show.js'
+import uploads from '../api/uploads.js'
 
 const handlers = { events, join, photos, show, uploads } as const
 

@@ -1,4 +1,4 @@
-import { serverConfig } from './config.ts'
+import { serverConfig } from './config.js'
 
 export type FoundationEndpoint = 'events' | 'join' | 'photos' | 'show' | 'uploads'
 

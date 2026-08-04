@@ -1,3 +1,3 @@
-import { createFoundationHandler } from '../server/http.ts'
+import { createFoundationHandler } from '../server/http.js'
 
 export default createFoundationHandler('join')

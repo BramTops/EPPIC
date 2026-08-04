@@ -2,7 +2,7 @@ import {
   foundationResponse,
   methodNotAllowedResponse,
   type FoundationEndpoint,
-} from './responses.ts'
+} from './responses.js'
 
 export type VercelFetchHandler = Readonly<{
   fetch(request: Request): Response | Promise<Response>
