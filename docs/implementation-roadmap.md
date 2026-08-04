@@ -22,7 +22,7 @@ The detailed product brief is discovery context, not a checklist for this releas
 - Scaffold React, TypeScript, and Vite.
 - Add explicit root `api/*.ts` Vercel Functions backed by one shared server authorization/data layer.
 - Configure browser-safe and server-only environment variables.
-- Establish Supabase CLI migrations and local development.
+- Establish Supabase CLI migrations targeting current cloud dev environment (local Docker/Podman deferred until post-production).
 - Create one private `event-photos` bucket with WebP type and size limits.
 - Define the server-only table convention: exposed schema for the server `supabase-js` client, server-role grants, RLS enabled, and no `anon`/`authenticated` privileges or policies. Apply it with each table migration in Phases 2–3.
 - Add `vercel.json`: place Node Functions in `fra1`, preserve `/api/*`, and fall back non-API paths to `index.html` for Vite SPA deep links.

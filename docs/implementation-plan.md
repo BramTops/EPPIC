@@ -163,8 +163,8 @@ Exact filenames may change. Preserve feature ownership and keep browser-only cod
 Start with:
 
 - local Vite application;
-- local Supabase through the CLI when database work begins;
-- one production Supabase project;
+- current cloud/online Supabase project treated as private development environment (where things are allowed to break and/or go missing) until a production-ready environment is established;
+- consideration of local Supabase (Docker/Podman) deferred until after achieving a production-ready environment (at which point separate dev environments will be decided);
 - one Vercel production project;
 - Vercel Node Functions placed in Frankfurt (`fra1`) near Supabase;
 - preview deployments without production server secrets unless deliberately enabled for a test.
@@ -757,7 +757,7 @@ Deliver:
 - Supabase browser and server clients;
 - explicit root Vercel API route files and shared server modules;
 - `vercel.json` with `fra1` Function placement and SPA fallback that preserves `/api/*`;
-- local Supabase migration workflow;
+- cloud Supabase dev environment migration workflow (local Docker/Podman deferred until post-production);
 - Data API grants/RLS convention for server-only application tables;
 - private Storage bucket configuration;
 - production deployment smoke page.
@@ -833,19 +833,19 @@ The lean beta still needs a repeatable path from code to the event. Keep that pa
 
 ### 17.1 Local development
 
-Use the same application and API handlers locally that deploy to Vercel. Start local Supabase through the CLI when work touches Postgres, Auth behavior, or Storage. Local configuration and seed data must never contain production credentials or real beta photo data.
+Use the same application and API handlers locally that deploy to Vercel, connecting directly to the current cloud/online Supabase project acting as our private development environment (where things are allowed to break and/or go missing). Installing/using local Supabase (Docker/Podman) is deferred until after achieving a production-ready environment. Once promoted to production, a separate development environment setup will be determined.
 
 Minimum local loop:
 
 1. Install pinned dependencies from the committed lockfile.
-2. Start the local Supabase stack.
-3. Reset/apply migrations to confirm the database can be recreated.
+2. Connect to the cloud dev Supabase environment.
+3. Apply/verify migrations against the cloud dev instance.
 4. Start Vite and the local API adapter.
 5. Use one synthetic host and event for development.
 6. Upload disposable, non-sensitive fixture photos.
 7. Run type check, lint, focused checks, and production build before deployment.
 
-Do not require a fully mirrored managed development environment for the first beta. Local Supabase is enough for schema and ordinary flow work; production-specific behavior is covered by a controlled smoke test.
+Do not require local Docker/Podman for the initial development phase. The current cloud instance acts as the sandbox environment until production promotion.
 
 ### 17.2 Migration workflow
 

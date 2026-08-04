@@ -17,7 +17,7 @@ The detailed plan proposed:
 - Vercel Node Functions in Frankfurt for trusted application APIs, image workers, maintenance, and export.
 - Resend through Supabase custom SMTP.
 - Sentry for scrubbed client and worker errors.
-- One production Supabase project initially, local Supabase for schema and destructive testing, and production-only backend secrets.
+- Current cloud/online Supabase project treated as private development environment (where things can break/go missing) until production readiness; local Supabase (Docker/Podman) deferred until post-production.
 - Browser-safe Supabase project URL and publishable key; all secret/service, token, worker, encryption, S3, and maintenance credentials restricted to server environments.
 
 The proposed server functions were:
