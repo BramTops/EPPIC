@@ -30,11 +30,12 @@
 
 ## Living Log
 
-- [ ] (2026-08-04 23:06Z) Staged and committed uncommitted documentation/plan changes.
-- [ ] (2026-08-04 23:06Z) Ran verification gate `npm run verify`.
-- [ ] (2026-08-04 23:06Z) Merged `codex/m2-host-events` into `main`.
-- [ ] (2026-08-04 23:06Z) Deleted `codex/m2-host-events` branch.
+- [x] (2026-08-04 23:06Z) Staged and committed uncommitted documentation/plan changes (`80ded03`).
+- [x] (2026-08-04 23:06Z) Ran verification gate `npm run verify` (all checks passed).
+- [x] (2026-08-04 23:06Z) Merged `codex/m2-host-events` into `main` (fast-forward to `80ded03`).
+- [ ] (2026-08-04 23:07Z) Branch `codex/m2-host-events` pending removal (waiting on remote push / user preference).
 
 ## Outcomes & Retrospective
 
-Pending execution.
+All M2 changes were verified and merged into local `main`. Branch `codex/m2-host-events` is fully merged into `main` (`HEAD`). Git gave a standard warning on `git branch -d` because the last local commit (`80ded03`) was merged directly into `main` without first being pushed to `origin/codex/m2-host-events`.
+
