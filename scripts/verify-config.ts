@@ -87,6 +87,43 @@ if (!migrationSql.includes('service_role')) {
   throw new Error('Foundation migration does not make server-role grants explicit')
 }
 
+const photoMigrationName = migrations.find((file) => file.endsWith('_browser_upload_photos.sql'))
+if (!photoMigrationName) {
+  throw new Error('M3 browser upload photos migration is missing')
+}
+
+const photoMigrationSql = (
+  await fs.readFile(path.join(migrationDirectory, photoMigrationName), 'utf8')
+).toLowerCase()
+
+for (const contract of [
+  'create table public.photos',
+  'references public.events (id) on delete restrict',
+  'constraint photos_object_path_unique unique (object_path)',
+  "check (object_path = 'events/' || event_id::text || '/' || id::text || '.webp')",
+  "check (status in ('reserved', 'pending', 'accepted', 'rejected', 'deleted'))",
+  'and width is not null',
+  'and height is not null',
+  'and byte_size is not null',
+  'and width between 1 and 2560',
+  'and height between 1 and 2560',
+  'and byte_size between 1 and 5242880',
+  'create index photos_event_id_created_at_idx',
+  'revoke all on table public.photos from anon, authenticated, service_role',
+  'grant select, insert, update on table public.photos to service_role',
+  'alter table public.photos enable row level security',
+  'create function public.finalize_photo_reservation',
+  "and events.status = 'live'",
+  'for update',
+  "and photos.status = 'reserved'",
+  'revoke all on function public.finalize_photo_reservation',
+  'grant execute on function public.finalize_photo_reservation',
+]) {
+  if (!photoMigrationSql.includes(contract)) {
+    throw new Error(`M3 photos migration contract missing: ${contract}`)
+  }
+}
+
 const supabaseReadme = (
   await fs.readFile(path.join(projectRoot, 'supabase', 'README.md'), 'utf8')
 ).toLowerCase()
@@ -102,4 +139,6 @@ for (const convention of [
   }
 }
 
-console.log('Vercel routing, fra1 placement, explicit Functions, and Supabase foundation verified.')
+console.log(
+  'Vercel routing, Functions, Supabase foundation, and the M3 photos schema contract verified.',
+)
