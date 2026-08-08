@@ -266,8 +266,8 @@ export function EventEditorPage({ eventId }: EditorProps) {
 
             <section className="panel cleanup-panel">
               <p className="status-label">Photos and cleanup</p>
-              <p>Photo uploads and moderation arrive in M3. Event cleanup is owner-assisted.</p>
-              <a href={`/host/events/${event.id}/photos`}>Open photo area</a>
+              <p>Review finalized guest uploads. Moderation arrives with the slideshow milestone.</p>
+              <a href={`/host/events/${event.id}/photos`}>View uploaded photos</a>
             </section>
           </aside>
         ) : null}

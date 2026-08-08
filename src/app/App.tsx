@@ -6,7 +6,8 @@ import { SignInPage } from '../features/auth/SignInPage'
 import { EventEditorPage } from '../features/events/EventEditorPage'
 import { EventListPage } from '../features/events/EventListPage'
 import { HostGate } from '../features/events/HostGate'
-import { PhotoPlaceholderPage } from '../features/events/PhotoPlaceholderPage'
+import { JoinPage } from '../features/join/JoinPage'
+import { PhotoListPage } from '../features/photos/PhotoListPage'
 
 function SiteHeader() {
   return (
@@ -95,7 +96,7 @@ function AppRouter() {
   const pathname = window.location.pathname.replace(/\/$/, '') || '/'
 
   if (pathname === '/') return <LandingPage />
-  if (pathname === '/join') return <FutureRoute kind="join" />
+  if (pathname === '/join') return <JoinPage />
   if (pathname === '/show') return <FutureRoute kind="show" />
   if (pathname === '/host/sign-in') return <SignInPage />
   if (pathname === '/auth/callback') return <AuthCallbackPage />
@@ -118,7 +119,7 @@ function AppRouter() {
   if (photoMatch?.[1]) {
     return (
       <HostRoute>
-        <PhotoPlaceholderPage eventId={photoMatch[1]} />
+        <PhotoListPage eventId={photoMatch[1]} />
       </HostRoute>
     )
   }

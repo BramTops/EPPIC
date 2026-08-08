@@ -13,7 +13,7 @@ export class ApiError extends Error {
 type ApiRequestOptions = Readonly<{
   body?: unknown
   method?: 'GET' | 'POST'
-  token: string
+  token?: string
 }>
 
 function readError(payload: unknown): Readonly<{ code: string; message: string }> | null {
@@ -30,11 +30,9 @@ export async function apiRequest<T>(
   path: string,
   { body, method = 'GET', token }: ApiRequestOptions,
 ): Promise<T> {
-  const headers = new Headers({
-    Accept: 'application/json',
-    Authorization: `Bearer ${token}`,
-  })
+  const headers = new Headers({ Accept: 'application/json' })
 
+  if (token) headers.set('Authorization', `Bearer ${token}`)
   if (body !== undefined) headers.set('Content-Type', 'application/json')
 
   const response = await fetch(path, {
