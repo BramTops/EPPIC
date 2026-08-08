@@ -13,11 +13,14 @@ export function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
 
 export type ApiErrorCode =
   | 'conflict'
+  | 'event_not_live'
   | 'internal_error'
+  | 'invalid_photo'
   | 'invalid_request'
   | 'method_not_allowed'
   | 'not_found'
   | 'unauthorized'
+  | 'upload_failed'
 
 export function errorResponse(
   status: number,

@@ -1,3 +1,3 @@
-import { createFoundationHandler } from '../server/http.js'
+import { createJoinHandler } from '../server/join-handler.js'
 
-export default createFoundationHandler('join')
+export default createJoinHandler()

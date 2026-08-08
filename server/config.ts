@@ -1,4 +1,4 @@
 export const serverConfig = Object.freeze({
-  apiVersion: 'm2',
+  apiVersion: 'm3',
   applicationName: 'EPPIC',
 })

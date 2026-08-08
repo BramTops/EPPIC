@@ -1,3 +1,3 @@
-import { createFoundationHandler } from '../server/http.js'
+import { createUploadsHandler } from '../server/uploads-handler.js'
 
-export default createFoundationHandler('uploads')
+export default createUploadsHandler()

@@ -40,6 +40,13 @@ export type EventFields = Readonly<{
   publicTitle: string | null
 }>
 
+export type JoinEvent = Readonly<{
+  id: string
+  moderationMode: ModerationMode
+  publicTitle: string | null
+  status: EventStatus
+}>
+
 const EVENT_COLUMNS =
   'id, owner_id, internal_name, public_title, status, moderation_mode, join_token, show_token, created_at, updated_at'
 
@@ -104,6 +111,28 @@ export async function getOwnedEvent(
 ): Promise<EventDetail | null> {
   const row = await findOwnedEventRow(ownerId, eventId)
   return row ? toDetail(row, appOrigin) : null
+}
+
+export async function ownerHasEvent(ownerId: string, eventId: string): Promise<boolean> {
+  return (await findOwnedEventRow(ownerId, eventId)) !== null
+}
+
+export async function findEventByJoinToken(joinToken: string): Promise<JoinEvent | null> {
+  const { data, error } = await getServerDataClient()
+    .from('events')
+    .select('id, public_title, status, moderation_mode')
+    .eq('join_token', joinToken)
+    .maybeSingle()
+
+  if (error) throw error
+  if (!data) return null
+
+  return {
+    id: data.id as string,
+    moderationMode: data.moderation_mode as ModerationMode,
+    publicTitle: data.public_title as string | null,
+    status: data.status as EventStatus,
+  }
 }
 
 export async function createOwnedEvent(

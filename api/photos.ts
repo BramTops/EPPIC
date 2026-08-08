@@ -1,3 +1,3 @@
-import { createFoundationHandler } from '../server/http.js'
+import { createPhotosHandler } from '../server/photos-handler.js'
 
-export default createFoundationHandler('photos')
+export default createPhotosHandler()

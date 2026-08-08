@@ -48,7 +48,9 @@ alter table public.example enable row level security;
 Grant sequence privileges to `service_role` only when a table uses sequences.
 The server secret maps to `service_role`, which bypasses RLS; Vercel Functions
 must perform authorization before using the data client. M2 applies this model
-to `public.events` and creates no browser policies.
+to `public.events`; M3 applies it to `public.photos`. Neither table has browser
+policies. Photo rows keep reservation metadata nullable until finalize, then
+database constraints require bounded dimensions and byte size.
 
 ## Managed project setup
 
