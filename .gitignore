@@ -10,3 +10,6 @@ supabase/.temp/
 
 *.local
 *.log
+
+.vercel
+.env*

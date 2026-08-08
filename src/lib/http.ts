@@ -1,3 +1,5 @@
+import { getBrowserSupabaseClient } from './supabase'
+
 export class ApiError extends Error {
   readonly code: string
   readonly status: number
@@ -12,6 +14,7 @@ export class ApiError extends Error {
 
 type ApiRequestOptions = Readonly<{
   body?: unknown
+  isRetry?: boolean
   method?: 'GET' | 'POST'
   token?: string
 }>
@@ -28,7 +31,7 @@ function readError(payload: unknown): Readonly<{ code: string; message: string }
 
 export async function apiRequest<T>(
   path: string,
-  { body, method = 'GET', token }: ApiRequestOptions,
+  { body, isRetry = false, method = 'GET', token }: ApiRequestOptions,
 ): Promise<T> {
   const headers = new Headers({ Accept: 'application/json' })
 
@@ -50,6 +53,32 @@ export async function apiRequest<T>(
   }
 
   if (!response.ok) {
+    if (response.status === 401 && token && !isRetry && typeof window !== 'undefined') {
+      try {
+        const client = getBrowserSupabaseClient()
+        const { data, error: refreshError } = await client.auth.refreshSession()
+        if (!refreshError && data.session?.access_token) {
+          return await apiRequest<T>(path, {
+            body,
+            isRetry: true,
+            method,
+            token: data.session.access_token,
+          })
+        }
+        await client.auth.signOut()
+      } catch {
+        try {
+          await getBrowserSupabaseClient().auth.signOut()
+        } catch {
+          // Ignore secondary cleanup error
+        }
+      }
+
+      if (window.location.pathname.startsWith('/host')) {
+        window.location.replace('/host/sign-in')
+      }
+    }
+
     const error = readError(payload)
     throw new ApiError(
       response.status,
@@ -60,3 +89,4 @@ export async function apiRequest<T>(
 
   return payload as T
 }
+
