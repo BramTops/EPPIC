@@ -1,3 +1,4 @@
+import { Analytics } from '@vercel/analytics/react'
 import { validateBrowserEnvironment, browserEnvironmentNames } from '../config/browser-env'
 import { AuthCallbackPage } from '../features/auth/AuthCallbackPage'
 import { AuthProvider } from '../features/auth/AuthProvider'
@@ -151,6 +152,7 @@ export function App() {
   return (
     <AuthProvider>
       <AppRouter />
+      <Analytics />
     </AuthProvider>
   )
 }
