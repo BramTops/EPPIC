@@ -65,17 +65,8 @@ export async function apiRequest<T>(
             token: data.session.access_token,
           })
         }
-        await client.auth.signOut()
       } catch {
-        try {
-          await getBrowserSupabaseClient().auth.signOut()
-        } catch {
-          // Ignore secondary cleanup error
-        }
-      }
-
-      if (window.location.pathname.startsWith('/host')) {
-        window.location.replace('/host/sign-in')
+        // Ignore refresh attempt error
       }
     }
 
