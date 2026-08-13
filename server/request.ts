@@ -1,5 +1,7 @@
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const CAPABILITY_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/
+const SAFE_CATEGORY_PATTERN = /^[A-Za-z0-9._:-]{1,64}$/
+const SAFE_OPERATION_PATTERN = /^(GET|POST|DELETE) \/api\/(events|photos|join|uploads|show)( storage deletion)?$/
 const MAX_BODY_BYTES = 8_192
 
 export type ValidationResult<T> = Readonly<{ value: T }> | Readonly<{ message: string }>
@@ -58,7 +60,20 @@ export function checkOrigin(request: Request, appOrigin: string): boolean {
   return !origin || origin === appOrigin
 }
 
+function errorCategory(error: unknown): string {
+  if (!isRecord(error) || typeof error.code !== 'string') return 'unexpected'
+  return SAFE_CATEGORY_PATTERN.test(error.code) ? error.code : 'unexpected'
+}
+
+export function formatFailureLog(requestId: string, operation: string, error: unknown): string {
+  return JSON.stringify({
+    category: errorCategory(error),
+    operation: SAFE_OPERATION_PATTERN.test(operation) ? operation : 'unknown',
+    outcome: 'error',
+    requestId: UUID_PATTERN.test(requestId) ? requestId : 'unknown',
+  })
+}
+
 export function logFailure(requestId: string, operation: string, error: unknown): void {
-  const category = isRecord(error) && typeof error.code === 'string' ? error.code : 'unexpected'
-  console.error(JSON.stringify({ category, operation, outcome: 'error', requestId }))
+  console.error(formatFailureLog(requestId, operation, error))
 }

@@ -13,13 +13,13 @@ import {
 } from './events.js'
 import type { VercelFetchHandler } from './http.js'
 import {
-  errorResponse,
-  jsonResponse,
-  methodNotAllowedResponse,
-} from './responses.js'
+  checkOrigin,
+  logFailure,
+  readJsonBody,
+} from './request.js'
+import { errorResponse, jsonResponse, methodNotAllowedResponse } from './responses.js'
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
-const MAX_BODY_BYTES = 8_192
 
 type ValidationResult<T> = Readonly<{ value: T }> | Readonly<{ message: string }>
 type MutableEventFields = {
@@ -32,10 +32,6 @@ function validValue<T>(value: T): ValidationResult<T> {
 
 function invalidValue(message: string): ValidationResult<never> {
   return { message }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function validateId(value: unknown): ValidationResult<string> {
@@ -119,35 +115,6 @@ function parseUpdateFields(body: Record<string, unknown>): ValidationResult<Part
     : invalidValue('At least one event field is required.')
 }
 
-async function readJsonBody(request: Request): Promise<ValidationResult<Record<string, unknown>>> {
-  if (!request.headers.get('content-type')?.toLowerCase().startsWith('application/json')) {
-    return invalidValue('Content-Type must be application/json.')
-  }
-
-  const declaredLength = Number(request.headers.get('content-length') ?? 0)
-  if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
-    return invalidValue('Request body is too large.')
-  }
-
-  try {
-    const text = await request.text()
-    if (text.length === 0 || text.length > MAX_BODY_BYTES) {
-      return invalidValue('A small JSON request body is required.')
-    }
-    const body: unknown = JSON.parse(text)
-    return isRecord(body) ? validValue(body) : invalidValue('JSON body must be an object.')
-  } catch {
-    return invalidValue('Request body contains invalid JSON.')
-  }
-}
-
-function checkOrigin(request: Request, appOrigin: string): Response | null {
-  const origin = request.headers.get('origin')
-  return origin && origin !== appOrigin
-    ? errorResponse(403, 'unauthorized', 'Request origin is not allowed.')
-    : null
-}
-
 function mutationError(outcome: 'conflict' | 'not_found'): Response {
   return outcome === 'not_found'
     ? errorResponse(404, 'not_found', 'Event not found.')
@@ -156,11 +123,6 @@ function mutationError(outcome: 'conflict' | 'not_found'): Response {
 
 function invalidRequest(message: string): Response {
   return errorResponse(400, 'invalid_request', message)
-}
-
-function logFailure(requestId: string, operation: string, error: unknown): void {
-  const category = isRecord(error) && typeof error.code === 'string' ? error.code : 'unexpected'
-  console.error(JSON.stringify({ category, operation, outcome: 'error', requestId }))
 }
 
 async function handleGet(request: Request, ownerId: string, appOrigin: string): Promise<Response> {
@@ -233,8 +195,9 @@ export function createEventsHandler(): VercelFetchHandler {
         if (!host) return errorResponse(401, 'unauthorized', 'Sign in to continue.')
 
         const { appOrigin } = getServerEnvironment()
-        const originError = checkOrigin(request, appOrigin)
-        if (originError) return originError
+        if (!checkOrigin(request, appOrigin)) {
+          return errorResponse(403, 'unauthorized', 'Request origin is not allowed.')
+        }
 
         return request.method === 'GET'
           ? await handleGet(request, host.id, appOrigin)
