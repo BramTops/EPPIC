@@ -8,7 +8,13 @@ export function getBrowserSupabaseClient(): SupabaseClient {
   if (!browserClient) {
     const environment = getBrowserEnvironment()
 
-    browserClient = createClient(environment.supabaseUrl, environment.supabasePublishableKey)
+    browserClient = createClient(environment.supabaseUrl, environment.supabasePublishableKey, {
+      auth: {
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+        persistSession: true,
+      },
+    })
   }
 
   return browserClient
