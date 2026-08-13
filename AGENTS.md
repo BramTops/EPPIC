@@ -5,7 +5,6 @@
 - Treat all questions and inquiries strictly as read-only tasks. Never edit code or write files when answering a question or providing suggestions, until explicitly instructed with commands like "implement this" or "make the changes".
 - Interview the user to clarify intent or ambiguous commands; this also applies when analyzing code.
 - Critically verify user statements, instructions, and reasoning against actual codebase, documentation and internal logic; propose better/smarter alternative solutions whenever available.
-- When asked to do something that takes multiple distinct steps, create a temporary plan according to PLANS.md
 - For every instruction, spin up subagents if it would meaningfully speed up or improve the end result.
 
 # GIT
