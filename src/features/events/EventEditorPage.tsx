@@ -267,6 +267,17 @@ export function EventEditorPage({ eventId }: EditorProps) {
             <section className="panel cleanup-panel">
               <p className="status-label">Photos and cleanup</p>
               <p>Review, approve, reject, or delete finalized guest uploads.</p>
+              {event.status === 'ended' ? (
+                <p className="field-help">
+                  Uploads are closed. Before cleanup, wait for in-flight uploads and issued upload
+                  links to expire, then remove Storage objects before database rows.
+                </p>
+              ) : (
+                <p className="field-help">
+                  After ending this event, the owner manually cleans up its Storage objects and
+                  records.
+                </p>
+              )}
               <a href={`/host/events/${event.id}/photos`}>View uploaded photos</a>
             </section>
           </aside>
