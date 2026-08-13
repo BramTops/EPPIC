@@ -23,6 +23,7 @@
     "verify:dev-server": "tsx scripts/verify-dev-server.ts",
     "verify:routes": "tsx scripts/verify-routes.ts",
     "verify:secrets": "tsx scripts/verify-secrets.ts",
+    "verify:production-config": "tsx scripts/verify-production-config.ts",
     "verify": "npm run typecheck && npm run lint && npm run verify:boundaries && npm run verify:function-builds && npm run verify:functions && npm run verify:authorization && npm run verify:logs && npm run verify:config && npm run verify:m3-browser && npm run build && npm run verify:dev-server && npm run verify:routes && npm run verify:secrets",
     "supabase:start": "supabase start",
     "supabase:stop": "supabase stop",

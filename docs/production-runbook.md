@@ -21,6 +21,12 @@ Configure these values in the production scopes only:
   inviting an external host. Keep link tracking disabled if it can rewrite
   single-use Auth links.
 
+After pulling the production-scoped Vercel environment values into a secure
+local shell, run `npm run verify:production-config`. The command checks origin,
+project alignment, required variable presence, and browser/server secret
+separation without printing values. It must not be run against the local
+`.env.local` file.
+
 Do not store SMTP credentials, Supabase secrets, or provider API keys in this
 repository. Verify the exact provider values in their dashboards immediately
 before the first production invite.
