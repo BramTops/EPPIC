@@ -590,6 +590,16 @@ footer {
   background: #7d2f27;
 }
 
+.secondary-button {
+  color: #5d4324;
+  background: #f3dfbd;
+  box-shadow: none;
+}
+
+.secondary-button:hover {
+  background: #e8c995;
+}
+
 .share-panel label {
   margin: 1rem 0 0.45rem;
   display: block;
@@ -624,6 +634,16 @@ footer {
   padding: 1.2rem;
 }
 
+.photo-preview {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  display: block;
+  margin-bottom: 1rem;
+  border-radius: 0.9rem;
+  object-fit: cover;
+  background: #e6e3da;
+}
+
 .photo-card-topline {
   display: flex;
   align-items: center;
@@ -655,9 +675,87 @@ footer {
   font-weight: 750;
 }
 
+.photo-actions {
+  margin-top: 1.25rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
+.photo-actions button {
+  min-height: 2.5rem;
+  padding: 0.58rem 0.9rem;
+  box-shadow: none;
+}
+
 .photo-milestone-note {
   margin-top: 1.5rem;
   font-size: 0.82rem;
+}
+
+.show-page {
+  width: 100vw;
+  min-height: 100vh;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  position: relative;
+  color: #fffaf0;
+  background: #151914;
+}
+
+.show-photo {
+  width: 100%;
+  height: 100vh;
+  object-fit: contain;
+  animation: show-photo-in 0.45s ease-out;
+}
+
+.show-message {
+  width: min(36rem, calc(100% - 2rem));
+  padding: clamp(1.6rem, 5vw, 3.25rem);
+  border: 1px solid rgba(255, 250, 240, 0.18);
+  border-radius: 1.4rem;
+  text-align: center;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.show-message .page-title {
+  color: inherit;
+}
+
+.show-message p:last-child {
+  margin-bottom: 0;
+  color: rgba(255, 250, 240, 0.72);
+  line-height: 1.6;
+}
+
+.show-title,
+.show-connection {
+  position: absolute;
+  margin: 0;
+  padding: 0.55rem 0.85rem;
+  border-radius: 0.6rem;
+  color: #fffaf0;
+  background: rgba(0, 0, 0, 0.48);
+  font-size: clamp(0.8rem, 2vw, 1rem);
+}
+
+.show-title {
+  top: 1.1rem;
+  left: 1.1rem;
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 500;
+}
+
+.show-connection {
+  right: 1.1rem;
+  bottom: 1.1rem;
+}
+
+@keyframes show-photo-in {
+  from { opacity: 0.5; }
+  to { opacity: 1; }
 }
 
 @media (max-width: 780px) {

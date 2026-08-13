@@ -47,6 +47,12 @@ export type JoinEvent = Readonly<{
   status: EventStatus
 }>
 
+export type ShowEvent = Readonly<{
+  id: string
+  publicTitle: string | null
+  status: EventStatus
+}>
+
 const EVENT_COLUMNS =
   'id, owner_id, internal_name, public_title, status, moderation_mode, join_token, show_token, created_at, updated_at'
 
@@ -130,6 +136,23 @@ export async function findEventByJoinToken(joinToken: string): Promise<JoinEvent
   return {
     id: data.id as string,
     moderationMode: data.moderation_mode as ModerationMode,
+    publicTitle: data.public_title as string | null,
+    status: data.status as EventStatus,
+  }
+}
+
+export async function findEventByShowToken(showToken: string): Promise<ShowEvent | null> {
+  const { data, error } = await getServerDataClient()
+    .from('events')
+    .select('id, public_title, status')
+    .eq('show_token', showToken)
+    .maybeSingle()
+
+  if (error) throw error
+  if (!data) return null
+
+  return {
+    id: data.id as string,
     publicTitle: data.public_title as string | null,
     status: data.status as EventStatus,
   }

@@ -4,7 +4,7 @@ import { ApiError } from '../../lib/http'
 import { useAuth } from '../auth/AuthProvider'
 import { getEvent, type EventDetail } from '../events/api'
 import { HostShell } from '../events/HostShell'
-import { listPhotos, type PhotoSummary } from './api'
+import { listPhotos, moderatePhoto, type PhotoSummary } from './api'
 
 function errorMessage(reason: unknown): string {
   return reason instanceof ApiError ? reason.message : 'The photo list failed. Try again.'
@@ -21,6 +21,7 @@ export function PhotoListPage({ eventId }: Readonly<{ eventId: string }>) {
   const [photos, setPhotos] = useState<readonly PhotoSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshVersion, setRefreshVersion] = useState(0)
+  const [busyPhotoId, setBusyPhotoId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -46,6 +47,22 @@ export function PhotoListPage({ eventId }: Readonly<{ eventId: string }>) {
       cancelled = true
     }
   }, [accessToken, eventId, refreshVersion])
+
+  async function actOnPhoto(photoId: string, action: 'accept' | 'delete' | 'reject') {
+    if (!accessToken) return
+    if (action === 'delete' && !window.confirm('Delete this photo? This cannot be undone.')) return
+
+    setBusyPhotoId(photoId)
+    setError(null)
+    try {
+      await moderatePhoto(accessToken, eventId, photoId, action)
+      setRefreshVersion((version) => version + 1)
+    } catch (reason) {
+      setError(errorMessage(reason))
+    } finally {
+      setBusyPhotoId(null)
+    }
+  }
 
   return (
     <HostShell>
@@ -84,6 +101,11 @@ export function PhotoListPage({ eventId }: Readonly<{ eventId: string }>) {
           <section className="photo-grid" aria-label="Uploaded photos">
             {photos.map((photo) => (
               <article className="panel photo-card" key={photo.id}>
+                <img
+                  className="photo-preview"
+                  src={photo.readUrl}
+                  alt={`Uploaded ${new Date(photo.createdAt).toLocaleString()} photo`}
+                />
                 <div className="photo-card-topline">
                   <span className={`status-badge status-badge--${photo.status}`}>
                     {photo.status}
@@ -104,14 +126,40 @@ export function PhotoListPage({ eventId }: Readonly<{ eventId: string }>) {
                     <dd>{formatBytes(photo.byteSize)}</dd>
                   </div>
                 </dl>
+                <div className="photo-actions">
+                  {photo.status === 'pending' ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={busyPhotoId === photo.id}
+                        onClick={() => void actOnPhoto(photo.id, 'accept')}
+                      >
+                        Accept
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        disabled={busyPhotoId === photo.id}
+                        onClick={() => void actOnPhoto(photo.id, 'reject')}
+                      >
+                        Reject
+                      </button>
+                    </>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="danger-button"
+                    disabled={busyPhotoId === photo.id}
+                    onClick={() => void actOnPhoto(photo.id, 'delete')}
+                  >
+                    Delete
+                  </button>
+                </div>
               </article>
             ))}
           </section>
         ) : null}
 
-        <p className="photo-milestone-note">
-          Image previews and moderation controls arrive with the slideshow milestone.
-        </p>
       </main>
     </HostShell>
   )

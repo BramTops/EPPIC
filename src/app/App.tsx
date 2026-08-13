@@ -8,6 +8,7 @@ import { EventListPage } from '../features/events/EventListPage'
 import { HostGate } from '../features/events/HostGate'
 import { JoinPage } from '../features/join/JoinPage'
 import { PhotoListPage } from '../features/photos/PhotoListPage'
+import { ShowPage } from '../features/slideshow/ShowPage'
 
 function SiteHeader() {
   return (
@@ -53,21 +54,6 @@ function LandingPage() {
   )
 }
 
-function FutureRoute({ kind }: Readonly<{ kind: 'join' | 'show' }>) {
-  return (
-    <div className="app-shell">
-      <SiteHeader />
-      <main className="centered-page embedded">
-        <section className="panel auth-panel">
-          <p className="eyebrow">{kind === 'join' ? 'Guest route' : 'Slideshow route'}</p>
-          <h1 className="page-title">{kind === 'join' ? 'Uploads arrive in M3' : 'Slideshow arrives in M4'}</h1>
-          <p className="lede compact">This private-link route is reserved and ready for its next milestone.</p>
-        </section>
-      </main>
-    </div>
-  )
-}
-
 function ConfigurationPage({ issues }: Readonly<{ issues: readonly string[] }>) {
   return (
     <main className="centered-page">
@@ -97,7 +83,7 @@ function AppRouter() {
 
   if (pathname === '/') return <LandingPage />
   if (pathname === '/join') return <JoinPage />
-  if (pathname === '/show') return <FutureRoute kind="show" />
+  if (pathname === '/show') return <ShowPage />
   if (pathname === '/host/sign-in') return <SignInPage />
   if (pathname === '/auth/callback') return <AuthCallbackPage />
   if (pathname === '/host' || pathname === '/host/events') {

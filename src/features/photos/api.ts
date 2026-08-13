@@ -5,6 +5,8 @@ export type PhotoSummary = Readonly<{
   createdAt: string
   height: number
   id: string
+  readUrl: string
+  readUrlExpiresAt: string
   status: 'accepted' | 'pending' | 'rejected'
   updatedAt: string
   width: number
@@ -16,4 +18,17 @@ export async function listPhotos(token: string, eventId: string): Promise<readon
     { token },
   )
   return response.data.photos
+}
+
+export async function moderatePhoto(
+  token: string,
+  eventId: string,
+  photoId: string,
+  action: 'accept' | 'delete' | 'reject',
+): Promise<void> {
+  await apiRequest<{ data: { photo: Readonly<{ id: string; status: string }> } }>('/api/photos', {
+    body: { action, eventId, photoId },
+    method: 'POST',
+    token,
+  })
 }

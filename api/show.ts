@@ -1,3 +1,3 @@
-import { createFoundationHandler } from '../server/http.js'
+import { createShowHandler } from '../server/show-handler.js'
 
-export default createFoundationHandler('show')
+export default createShowHandler()

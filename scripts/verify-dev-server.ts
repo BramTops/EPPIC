@@ -46,21 +46,13 @@ try {
   await expectApiError(origin, 'events', 'GET', 401, 'unauthorized')
   await expectApiError(origin, 'events', 'POST', 401, 'unauthorized')
   await expectApiError(origin, 'photos', 'GET', 401, 'unauthorized')
-  await expectApiError(origin, 'photos', 'POST', 405, 'method_not_allowed', 'GET')
+  await expectApiError(origin, 'photos', 'POST', 401, 'unauthorized')
   await expectApiError(origin, 'join', 'GET', 405, 'method_not_allowed', 'POST')
   await expectApiError(origin, 'join', 'POST', 400, 'invalid_request')
   await expectApiError(origin, 'uploads', 'GET', 405, 'method_not_allowed', 'POST')
   await expectApiError(origin, 'uploads', 'POST', 400, 'invalid_request')
-  await expectApiError(origin, 'show', 'POST', 405, 'method_not_allowed', 'GET, HEAD')
-
-  const showResponse = await fetch(`${origin}/api/show`)
-  const showBody = (await showResponse.json()) as Record<string, unknown>
-  if (showResponse.status !== 200 || showBody.endpoint !== 'show' || showBody.ok !== true) {
-    throw new Error('Local GET /api/show did not preserve the safe M4 placeholder')
-  }
-  if (showResponse.headers.get('cache-control') !== 'no-store') {
-    throw new Error('Local GET /api/show response can be cached')
-  }
+  await expectApiError(origin, 'show', 'GET', 405, 'method_not_allowed', 'POST')
+  await expectApiError(origin, 'show', 'POST', 400, 'invalid_request')
 
   for (const route of ['/join', '/show', '/host/events', '/auth/callback']) {
     const response = await fetch(`${origin}${route}`)
@@ -82,4 +74,4 @@ try {
   await server.close()
 }
 
-console.log('Local dev server preserves M3 Functions and every required SPA deep link.')
+console.log('Local dev server preserves M4 Functions and every required SPA deep link.')
