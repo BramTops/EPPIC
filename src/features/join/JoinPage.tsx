@@ -148,7 +148,11 @@ export function JoinPage() {
           <form className="stack-form join-form" onSubmit={uploadPhoto}>
             <p className="privacy-copy">
               Your original stays on this device. EPPIC uploads a resized WebP copy without source
-              metadata.
+              metadata. Approved photos are visible to the event host and slideshow.
+            </p>
+            <p className="beta-notice">
+              Invite-only beta: uploads may fail on some browsers or connections. Do not upload
+              sensitive photos. The owner manually cleans up event photos after testing.
             </p>
             <label htmlFor="guest-photo">Choose one photo</label>
             <input

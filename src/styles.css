@@ -292,6 +292,15 @@ footer {
   margin: 0 0 0.75rem;
 }
 
+.beta-notice {
+  margin: 0 0 1.25rem;
+  border-left: 3px solid #d19a4a;
+  padding: 0.7rem 0 0.7rem 0.85rem;
+  color: #6a5a43;
+  background: rgba(209, 154, 74, 0.09);
+  line-height: 1.55;
+}
+
 .join-state {
   margin-top: 1.5rem;
 }
