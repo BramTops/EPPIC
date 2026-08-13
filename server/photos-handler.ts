@@ -28,6 +28,11 @@ export function createPhotosHandler(): VercelFetchHandler {
         const host = await authenticateHost(request)
         if (!host) return errorResponse(401, 'unauthorized', 'Sign in to continue.')
 
+        const { appOrigin } = getServerEnvironment()
+        if (!checkOrigin(request, appOrigin)) {
+          return errorResponse(403, 'unauthorized', 'Request origin is not allowed.')
+        }
+
         if (request.method === 'GET') {
           const eventId = validateUuid(new URL(request.url).searchParams.get('event_id'), 'event id')
           if ('message' in eventId) {
@@ -45,10 +50,6 @@ export function createPhotosHandler(): VercelFetchHandler {
         const parsedBody = await readJsonBody(request)
         if ('message' in parsedBody) {
           return errorResponse(400, 'invalid_request', parsedBody.message)
-        }
-        const { appOrigin } = getServerEnvironment()
-        if (!checkOrigin(request, appOrigin)) {
-          return errorResponse(403, 'unauthorized', 'Request origin is not allowed.')
         }
 
         const action = parsedBody.value.action

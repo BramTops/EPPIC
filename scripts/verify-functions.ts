@@ -33,6 +33,30 @@ async function expectError(
   }
 }
 
+async function expectJsonError(
+  endpoint: string,
+  handler: VercelFetchHandler,
+  body: Record<string, unknown>,
+  status: number,
+  code: string,
+): Promise<void> {
+  const response = await handler.fetch(
+    new Request(`http://localhost/api/${endpoint}`, {
+      body: JSON.stringify(body),
+      headers: { 'content-type': 'application/json' },
+      method: 'POST',
+    }),
+  )
+  const responseBody = (await response.json()) as { error?: { code?: unknown } }
+
+  if (response.status !== status || responseBody.error?.code !== code) {
+    throw new Error(`POST /api/${endpoint} did not return ${status} ${code}`)
+  }
+  if (response.headers.get('cache-control') !== 'no-store') {
+    throw new Error(`POST /api/${endpoint} response can be cached`)
+  }
+}
+
 await expectError('events', handlers.events, 'GET', 401, 'unauthorized')
 await expectError('events', handlers.events, 'POST', 401, 'unauthorized')
 await expectError('events', handlers.events, 'DELETE', 405, 'method_not_allowed', 'GET, POST')
@@ -49,4 +73,26 @@ await expectError('uploads', handlers.uploads, 'POST', 400, 'invalid_request')
 await expectError('show', handlers.show, 'GET', 405, 'method_not_allowed', 'POST')
 await expectError('show', handlers.show, 'POST', 400, 'invalid_request')
 
-console.log('All explicit API Function handlers returned their expected M4-safe responses.')
+await expectJsonError(
+  'join',
+  handlers.join,
+  { action: 'resolve', token: 'not-a-capability-token' },
+  400,
+  'invalid_request',
+)
+await expectJsonError(
+  'uploads',
+  handlers.uploads,
+  { action: 'reserve', token: 'not-a-capability-token' },
+  400,
+  'invalid_request',
+)
+await expectJsonError(
+  'show',
+  handlers.show,
+  { action: 'snapshot', cachedReads: [], token: 'not-a-capability-token' },
+  400,
+  'invalid_request',
+)
+
+console.log('All explicit API Function handlers returned their expected safe responses.')

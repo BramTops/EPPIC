@@ -47,6 +47,12 @@ for (const endpoint of apiEndpoints) {
 
 const supabaseConfig = await fs.readFile(path.join(projectRoot, 'supabase', 'config.toml'), 'utf8')
 const parsedSupabaseConfig = parse(supabaseConfig) as {
+  auth?: {
+    enable_signup?: unknown
+    email?: {
+      enable_signup?: unknown
+    }
+  }
   storage?: {
     buckets?: Record<
       string,
@@ -55,6 +61,13 @@ const parsedSupabaseConfig = parse(supabaseConfig) as {
   }
 }
 const photoBucket = parsedSupabaseConfig.storage?.buckets?.['event-photos']
+
+if (
+  parsedSupabaseConfig.auth?.enable_signup !== false ||
+  parsedSupabaseConfig.auth?.email?.enable_signup !== false
+) {
+  throw new Error('Supabase Auth public signup must be disabled for the invite-only beta')
+}
 
 if (
   photoBucket?.public !== false ||
