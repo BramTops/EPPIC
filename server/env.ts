@@ -1,74 +1,57 @@
-type ServerEnvironmentName = 'SUPABASE_SECRET_KEY' | 'SUPABASE_URL' | 'VITE_APP_ORIGIN'
-type ServerEnvironmentSource = Partial<Record<ServerEnvironmentName, string>>
+import { normalizeEmail } from '../shared/rules.js'
 
-export type ServerEnvironment = Readonly<{
-  appOrigin: string
-  supabaseSecretKey: string
+export type ServerEnv = Readonly<{
   supabaseUrl: string
+  supabaseSecretKey: string
+  appOrigin: string
+  // Manually maintained operator allowlist; there is no UI to change it.
+  adminEmails: ReadonlySet<string>
+  cronSecret: string | null
+  sentryDsn: string | null
+  storageQuotaBytes: number
 }>
 
-function readRequired(
-  source: ServerEnvironmentSource,
-  name: ServerEnvironmentName,
-  issues: string[],
-): string {
-  const value = source[name]?.trim()
+let cached: ServerEnv | undefined
 
-  if (!value) {
-    issues.push(`${name} is required`)
-    return ''
-  }
-
-  if (/^<[^>]+>$/.test(value) || value.includes('project-ref')) {
-    issues.push(`${name} still contains an example placeholder`)
-    return ''
-  }
-
-  return value
-}
-
-function validateUrl(value: string, name: 'SUPABASE_URL' | 'VITE_APP_ORIGIN'): string | null {
+function origin(name: string, value: string, issues: string[]): string {
   try {
     const url = new URL(value)
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-      return `${name} must use http or https`
-    }
-
-    if (url.origin !== value.replace(/\/$/, '') || url.pathname !== '/') {
-      return `${name} must contain an origin without a path, query, or fragment`
-    }
+    if (url.origin === value.replace(/\/$/, '')) return url.origin
   } catch {
-    return `${name} must be a valid URL`
+    // Reported below.
   }
-
-  return null
+  issues.push(`${name} must be an origin without a path`)
+  return ''
 }
 
-export function getServerEnvironment(
-  source: ServerEnvironmentSource = process.env,
-): ServerEnvironment {
-  if (typeof window !== 'undefined') {
-    throw new Error('Server-only environment code cannot run in a browser')
-  }
+export function env(source: NodeJS.ProcessEnv = process.env): ServerEnv {
+  if (cached && source === process.env) return cached
 
   const issues: string[] = []
-  const supabaseUrl = readRequired(source, 'SUPABASE_URL', issues)
-  const supabaseSecretKey = readRequired(source, 'SUPABASE_SECRET_KEY', issues)
-  const appOrigin = readRequired(source, 'VITE_APP_ORIGIN', issues)
-
-  if (supabaseUrl) {
-    const issue = validateUrl(supabaseUrl, 'SUPABASE_URL')
-    if (issue) issues.push(issue)
+  const required = (name: string): string => {
+    const value = source[name]?.trim()
+    if (!value || /^<.*>$/.test(value) || value.includes('project-ref')) issues.push(`${name} is required`)
+    return value ?? ''
   }
+  const optional = (name: string): string | null => source[name]?.trim() || null
 
-  if (appOrigin) {
-    const issue = validateUrl(appOrigin, 'VITE_APP_ORIGIN')
-    if (issue) issues.push(issue)
-  }
+  const supabaseUrl = origin('SUPABASE_URL', required('SUPABASE_URL'), issues)
+  const supabaseSecretKey = required('SUPABASE_SECRET_KEY')
+  const appOrigin = origin('VITE_APP_ORIGIN', required('VITE_APP_ORIGIN'), issues)
+  if (issues.length > 0) throw new Error(`Invalid server environment: ${issues.join('; ')}`)
 
-  if (issues.length > 0) {
-    throw new Error(`Invalid server environment: ${issues.join('; ')}`)
-  }
-
-  return Object.freeze({ appOrigin, supabaseSecretKey, supabaseUrl })
+  const value: ServerEnv = Object.freeze({
+    supabaseUrl,
+    supabaseSecretKey,
+    appOrigin,
+    adminEmails: new Set(
+      (optional('ADMIN_EMAILS') ?? '').split(',').map(normalizeEmail).filter(Boolean),
+    ),
+    cronSecret: optional('CRON_SECRET'),
+    sentryDsn: optional('SENTRY_DSN'),
+    // Supabase Free includes 1 GB of Storage.
+    storageQuotaBytes: Number(optional('STORAGE_QUOTA_BYTES')) || 1024 ** 3,
+  })
+  if (source === process.env) cached = value
+  return value
 }

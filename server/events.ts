@@ -1,242 +1,334 @@
 import { randomBytes } from 'node:crypto'
 
-import { getServerDataClient } from './data.js'
+import {
+  INVITE_MODES,
+  LIMITS,
+  MODERATION_MODES,
+  TEXT_EFFECTS,
+  TEXT_STYLES,
+  eventPhase,
+  preloadCutoff,
+  scheduleIssue,
+} from '../shared/rules.js'
+import type { EventDetail, EventSettings, EventSummary, Role } from '../shared/types.js'
+import type { Host } from './auth.js'
+import { db, must } from './db.js'
+import { env } from './env.js'
+import { HttpError, invalid, notFound } from './http.js'
+import { photoPath, remove, thumbPath } from './storage.js'
+import * as read from './validate.js'
 
-export type EventStatus = 'draft' | 'ended' | 'live'
-export type ModerationMode = 'automatic' | 'manual'
+// One mapping between API fields and columns keeps reads and writes in sync.
+const COLUMNS = {
+  internalName: 'internal_name',
+  publicTitle: 'public_title',
+  publicSubtitle: 'public_subtitle',
+  timezone: 'timezone',
+  startsAt: 'starts_at',
+  endsAt: 'ends_at',
+  uploadsStartAt: 'uploads_start_at',
+  uploadsEndAt: 'uploads_end_at',
+  enabled: 'enabled',
+  moderationMode: 'moderation_mode',
+  allowCamera: 'allow_camera',
+  allowLibrary: 'allow_library',
+  slideSeconds: 'slide_seconds',
+  inviteMode: 'invite_mode',
+  titleStyle: 'title_style',
+  subtitleStyle: 'subtitle_style',
+  titleEffect: 'title_effect',
+  subtitleEffect: 'subtitle_effect',
+  guestCooldownSeconds: 'guest_cooldown_seconds',
+  guestPhotoLimit: 'guest_photo_limit',
+} as const satisfies Record<keyof EventSettings, string>
 
-type EventRow = Readonly<{
-  created_at: string
+const SCHEDULE_FIELDS = ['timezone', 'startsAt', 'endsAt', 'uploadsStartAt', 'uploadsEndAt'] as const
+
+export type EventRow = {
   id: string
-  internal_name: string
-  join_token: string
-  moderation_mode: ModerationMode
   owner_id: string
-  public_title: string | null
+  join_token: string
   show_token: string
-  status: EventStatus
-  updated_at: string
-}>
-
-export type EventSummary = Readonly<{
-  createdAt: string
-  id: string
-  internalName: string
-  moderationMode: ModerationMode
-  publicTitle: string | null
-  status: EventStatus
-  updatedAt: string
-}>
-
-export type EventDetail = EventSummary &
-  Readonly<{
-    joinUrl: string
-    showUrl: string
-  }>
-
-export type EventFields = Readonly<{
-  internalName: string
-  moderationMode: ModerationMode
-  publicTitle: string | null
-}>
-
-export type JoinEvent = Readonly<{
-  id: string
-  moderationMode: ModerationMode
-  publicTitle: string | null
-  status: EventStatus
-}>
-
-export type ShowEvent = Readonly<{
-  id: string
-  publicTitle: string | null
-  status: EventStatus
-}>
-
-const EVENT_COLUMNS =
-  'id, owner_id, internal_name, public_title, status, moderation_mode, join_token, show_token, created_at, updated_at'
-
-function createToken(): string {
-  return randomBytes(32).toString('base64url')
+  delete_after: string | null
+  [column: string]: unknown
 }
 
-function createTokenPair(): Readonly<{ joinToken: string; showToken: string }> {
-  const joinToken = createToken()
-  let showToken = createToken()
-  while (showToken === joinToken) showToken = createToken()
-  return { joinToken, showToken }
+export const EVENT_SELECT = `id, owner_id, join_token, show_token, delete_after, ${Object.values(COLUMNS).join(', ')}`
+
+export function toSettings(row: EventRow): EventSettings {
+  const settings = Object.fromEntries(Object.entries(COLUMNS).map(([field, column]) => [field, row[column]]))
+  // timestamptz values come back with a +00:00 offset; normalize to ISO Z.
+  for (const field of SCHEDULE_FIELDS.slice(1)) settings[field] = new Date(settings[field] as string).toISOString()
+  return settings as EventSettings
 }
 
-function toSummary(row: EventRow): EventSummary {
-  return {
-    createdAt: row.created_at,
-    id: row.id,
-    internalName: row.internal_name,
-    moderationMode: row.moderation_mode,
-    publicTitle: row.public_title,
-    status: row.status,
-    updatedAt: row.updated_at,
+function toColumns(settings: Partial<EventSettings>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(settings).map(([field, value]) => [COLUMNS[field as keyof EventSettings], value]),
+  )
+}
+
+/** Parses the settings present in a request body; absent fields stay absent. */
+export function readSettings(body: Record<string, unknown>): Partial<EventSettings> {
+  const readers: { [K in keyof EventSettings]: (value: unknown) => EventSettings[K] } = {
+    internalName: (value) => read.text(value, 'Internal name', LIMITS.nameLength),
+    publicTitle: (value) => read.optionalText(value, 'Public title', LIMITS.nameLength),
+    publicSubtitle: (value) => read.optionalText(value, 'Public subtitle', LIMITS.subtitleLength),
+    timezone: read.timezone,
+    startsAt: (value) => read.instant(value, 'Start'),
+    endsAt: (value) => read.instant(value, 'End'),
+    uploadsStartAt: (value) => read.instant(value, 'Upload start'),
+    uploadsEndAt: (value) => read.instant(value, 'Upload end'),
+    enabled: (value) => read.bool(value, 'Enabled'),
+    moderationMode: (value) => read.oneOf(value, 'Moderation', MODERATION_MODES),
+    allowCamera: (value) => read.bool(value, 'Camera uploads'),
+    allowLibrary: (value) => read.bool(value, 'Library uploads'),
+    slideSeconds: (value) => read.integer(value, 'Slide duration', LIMITS.slideSeconds.min, LIMITS.slideSeconds.max),
+    inviteMode: (value) => read.oneOf(value, 'Invitation', INVITE_MODES),
+    titleStyle: (value) => read.oneOf(value, 'Title style', TEXT_STYLES),
+    subtitleStyle: (value) => read.oneOf(value, 'Subtitle style', TEXT_STYLES),
+    titleEffect: (value) => read.oneOf(value, 'Title effect', TEXT_EFFECTS),
+    subtitleEffect: (value) => read.oneOf(value, 'Subtitle effect', TEXT_EFFECTS),
+    guestCooldownSeconds: (value) =>
+      read.integer(value, 'Cooldown', LIMITS.guestCooldownSeconds.min, LIMITS.guestCooldownSeconds.max),
+    guestPhotoLimit: (value) =>
+      read.integer(value, 'Photo limit', LIMITS.guestPhotoLimit.min, LIMITS.guestPhotoLimit.max),
   }
-}
-
-function toDetail(row: EventRow, appOrigin: string): EventDetail {
-  return {
-    ...toSummary(row),
-    joinUrl: `${appOrigin}/join#${row.join_token}`,
-    showUrl: `${appOrigin}/show#${row.show_token}`,
+  const settings: Record<string, unknown> = {}
+  for (const [field, reader] of Object.entries(readers)) {
+    if (field in body) settings[field] = (reader as (value: unknown) => unknown)(body[field])
   }
+  return settings as Partial<EventSettings>
 }
 
-export async function listOwnedEvents(ownerId: string): Promise<readonly EventSummary[]> {
-  const { data, error } = await getServerDataClient()
-    .from('events')
-    .select(EVENT_COLUMNS)
-    .eq('owner_id', ownerId)
-    .order('created_at', { ascending: false })
+const createToken = () => randomBytes(32).toString('base64url')
 
-  if (error) throw error
-  return ((data ?? []) as EventRow[]).map(toSummary)
+function expired(row: Pick<EventRow, 'delete_after'>, now = Date.now()): boolean {
+  return row.delete_after !== null && Date.parse(row.delete_after) <= now
 }
 
-async function findOwnedEventRow(ownerId: string, eventId: string): Promise<EventRow | null> {
-  const { data, error } = await getServerDataClient()
-    .from('events')
-    .select(EVENT_COLUMNS)
-    .eq('id', eventId)
-    .eq('owner_id', ownerId)
-    .maybeSingle()
-
-  if (error) throw error
-  return data as EventRow | null
+function scheduleError(settings: EventSettings, creating: boolean): HttpError | null {
+  const issue = scheduleIssue(settings, creating)
+  return issue ? new HttpError(422, 'schedule_invalid', 'The schedule is not valid.', { issue }) : null
 }
 
-export async function getOwnedEvent(
-  ownerId: string,
-  eventId: string,
-  appOrigin: string,
-): Promise<EventDetail | null> {
-  const row = await findOwnedEventRow(ownerId, eventId)
-  return row ? toDetail(row, appOrigin) : null
+function nameTaken(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === '23505' &&
+    'message' in error && String(error.message).includes('internal_name')
 }
 
-export async function ownerHasEvent(ownerId: string, eventId: string): Promise<boolean> {
-  return (await findOwnedEventRow(ownerId, eventId)) !== null
+/** Public-route lookup: disabled or retention-expired events behave as nonexistent. */
+export async function eventByToken(column: 'join_token' | 'show_token', token: string): Promise<EventRow> {
+  const row = must(
+    await db().from('events').select(EVENT_SELECT).eq(column, token).eq('enabled', true).maybeSingle(),
+  ) as EventRow | null
+  if (!row || expired(row)) throw notFound('This event link is not valid.')
+  return row
 }
 
-export async function findEventByJoinToken(joinToken: string): Promise<JoinEvent | null> {
-  const { data, error } = await getServerDataClient()
-    .from('events')
-    .select('id, public_title, status, moderation_mode')
-    .eq('join_token', joinToken)
-    .maybeSingle()
+export type EventAccess = Readonly<{ row: EventRow; role: Role }>
 
-  if (error) throw error
-  if (!data) return null
-
-  return {
-    id: data.id as string,
-    moderationMode: data.moderation_mode as ModerationMode,
-    publicTitle: data.public_title as string | null,
-    status: data.status as EventStatus,
-  }
-}
-
-export async function findEventByShowToken(showToken: string): Promise<ShowEvent | null> {
-  const { data, error } = await getServerDataClient()
-    .from('events')
-    .select('id, public_title, status')
-    .eq('show_token', showToken)
-    .maybeSingle()
-
-  if (error) throw error
-  if (!data) return null
-
-  return {
-    id: data.id as string,
-    publicTitle: data.public_title as string | null,
-    status: data.status as EventStatus,
-  }
-}
-
-export async function createOwnedEvent(
-  ownerId: string,
-  fields: EventFields,
-  appOrigin: string,
-): Promise<EventDetail> {
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const { joinToken, showToken } = createTokenPair()
-    const { data, error } = await getServerDataClient()
+/** The single host authorization point: owner, or co-host by verified email. */
+export async function eventForHost(host: Host, eventId: string): Promise<EventAccess> {
+  const row = must(
+    await db()
       .from('events')
-      .insert({
-        internal_name: fields.internalName,
-        join_token: joinToken,
-        moderation_mode: fields.moderationMode,
-        owner_id: ownerId,
-        public_title: fields.publicTitle,
-        show_token: showToken,
-      })
-      .select(EVENT_COLUMNS)
-      .single()
+      .select(`${EVENT_SELECT}, event_cohosts(email)`)
+      .eq('id', eventId)
+      .eq('event_cohosts.email', host.email)
+      .maybeSingle(),
+  ) as (EventRow & { event_cohosts: unknown[] }) | null
+  const role: Role | null = !row ? null : row.owner_id === host.id ? 'owner' : row.event_cohosts.length > 0 ? 'cohost' : null
+  if (!row || !role || expired(row)) throw notFound('Event not found.')
+  return { row, role }
+}
 
-    if (!error && data) return toDetail(data as EventRow, appOrigin)
-    if (error?.code !== '23505' || attempt === 1) throw error
+export async function listEvents(host: Host): Promise<EventSummary[]> {
+  await assignRetention()
+  const select = 'id, owner_id, internal_name, public_title, timezone, starts_at, ends_at, enabled, delete_after, photos(count)'
+  const [owned, cohosted] = await Promise.all([
+    db().from('events').select(select).eq('owner_id', host.id).eq('photos.status', 'pending'),
+    db().from('event_cohosts').select(`events(${select})`).eq('email', host.email).eq('events.photos.status', 'pending'),
+  ])
+  type Row = EventRow & { photos: { count: number }[] }
+  const rows = [
+    ...(must(owned) as unknown as Row[]),
+    ...(must(cohosted) as unknown as { events: Row | null }[]).flatMap((grant) => (grant.events ? [grant.events] : [])),
+  ]
+  return rows
+    .filter((row) => !expired(row))
+    .map((row) => ({
+      id: row.id,
+      role: row.owner_id === host.id ? ('owner' as const) : ('cohost' as const),
+      internalName: row.internal_name as string,
+      publicTitle: row.public_title as string | null,
+      timezone: row.timezone as string,
+      startsAt: new Date(row.starts_at as string).toISOString(),
+      endsAt: new Date(row.ends_at as string).toISOString(),
+      enabled: row.enabled as boolean,
+      pendingCount: row.photos[0]?.count ?? 0,
+    }))
+    .sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt))
+}
+
+export async function eventDetail(access: EventAccess): Promise<EventDetail> {
+  const { row, role } = access
+  const [counts, cohosts] = await Promise.all([
+    db().from('photos').select('status').eq('event_id', row.id).in('status', ['pending', 'accepted']),
+    role === 'owner' ? db().from('event_cohosts').select('email').eq('event_id', row.id).order('created_at') : null,
+  ])
+  const statuses = (must(counts) as { status: string }[]).map((photo) => photo.status)
+  const pending = statuses.filter((status) => status === 'pending').length
+  return {
+    ...toSettings(row),
+    id: row.id,
+    role,
+    joinUrl: `${env().appOrigin}/join#${row.join_token}`,
+    showUrl: `${env().appOrigin}/show#${row.show_token}`,
+    deleteAfter: row.delete_after ? new Date(row.delete_after).toISOString() : null,
+    cohosts: cohosts ? (must(cohosts) as { email: string }[]).map((grant) => grant.email) : null,
+    counts: { pending, accepted: statuses.length - pending, total: statuses.length },
+  }
+}
+
+const DEFAULTS = {
+  publicTitle: null,
+  publicSubtitle: null,
+  enabled: true,
+  moderationMode: 'automatic',
+  allowCamera: true,
+  allowLibrary: true,
+  slideSeconds: LIMITS.slideSeconds.default,
+  // The join URL carries a 43-character token, so a readable URL alone is
+  // impractical to type; showing the QR code next to it is the useful default.
+  inviteMode: 'both',
+  titleStyle: 'modern',
+  subtitleStyle: 'modern',
+  titleEffect: 'shadow',
+  subtitleEffect: 'shadow',
+  guestCooldownSeconds: LIMITS.guestCooldownSeconds.default,
+  guestPhotoLimit: LIMITS.guestPhotoLimit.default,
+} as const satisfies Partial<EventSettings>
+
+export async function createEvent(host: Host, input: Partial<EventSettings>): Promise<string> {
+  if (!input.internalName || !input.timezone || !input.startsAt || !input.endsAt) {
+    throw invalid('Name, timezone, start and end are required.')
+  }
+  const settings: EventSettings = {
+    ...DEFAULTS,
+    ...(input as EventSettings),
+    uploadsStartAt: input.uploadsStartAt ?? input.startsAt,
+    uploadsEndAt: input.uploadsEndAt ?? input.endsAt,
+  }
+  const issue = scheduleError(settings, true)
+  if (issue) throw issue
+
+  const result = await db()
+    .from('events')
+    .insert({ ...toColumns(settings), owner_id: host.id, join_token: createToken(), show_token: createToken() })
+    .select('id')
+    .single()
+  if (nameTaken(result.error)) throw new HttpError(409, 'name_taken', 'You already have an event with this name.')
+  return (must(result) as { id: string }).id
+}
+
+/**
+ * Applies a partial update. Timing becomes read-only once the event has
+ * ended. Moving the start can push preloaded host photos outside the
+ * seven-day preload window; those are deleted, but only after the host
+ * confirmed the exact count the server reports.
+ */
+export async function updateEvent(
+  access: EventAccess,
+  changes: Partial<EventSettings>,
+  confirmDeletions: number | undefined,
+): Promise<void> {
+  const current = toSettings(access.row)
+  const next: EventSettings = { ...current, ...changes }
+  const timingChanged = SCHEDULE_FIELDS.some((field) => field in changes && changes[field] !== current[field])
+
+  if (timingChanged) {
+    if (eventPhase(current) === 'ended') throw new HttpError(409, 'schedule_locked', 'An ended event cannot be rescheduled.')
+    const issue = scheduleError(next, false)
+    if (issue) throw issue
   }
 
-  throw new Error('Event token generation failed')
+  let doomed: string[] = []
+  if (Date.parse(next.startsAt) > Date.parse(current.startsAt)) {
+    doomed = (
+      must(
+        await db()
+          .from('photos')
+          .select('id')
+          .eq('event_id', access.row.id)
+          .in('status', ['pending', 'accepted'])
+          .lt('created_at', preloadCutoff(next.startsAt)),
+      ) as { id: string }[]
+    ).map((photo) => photo.id)
+    if (doomed.length > 0 && confirmDeletions !== doomed.length) {
+      throw new HttpError(409, 'confirmation_required', 'Rescheduling deletes preloaded photos.', {
+        count: doomed.length,
+      })
+    }
+  }
+
+  const result = await db()
+    .from('events')
+    .update({ ...toColumns(changes), updated_at: new Date().toISOString() })
+    .eq('id', access.row.id)
+  if (nameTaken(result.error)) throw new HttpError(409, 'name_taken', 'You already have an event with this name.')
+  must(result)
+
+  if (doomed.length > 0) await deletePhotos(access.row.id, doomed)
 }
 
-export type EventMutationResult =
-  | Readonly<{ event: EventDetail; outcome: 'updated' }>
-  | Readonly<{ outcome: 'conflict' | 'not_found' }>
-
-export async function updateOwnedEvent(
-  ownerId: string,
-  eventId: string,
-  fields: Partial<EventFields>,
-  appOrigin: string,
-): Promise<EventMutationResult> {
-  const { data, error } = await getServerDataClient()
-    .from('events')
-    .update({
-      ...(fields.internalName === undefined ? {} : { internal_name: fields.internalName }),
-      ...(fields.moderationMode === undefined
-        ? {}
-        : { moderation_mode: fields.moderationMode }),
-      ...(fields.publicTitle === undefined ? {} : { public_title: fields.publicTitle }),
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', eventId)
-    .eq('owner_id', ownerId)
-    .in('status', ['draft', 'live'])
-    .select(EVENT_COLUMNS)
-    .maybeSingle()
-
-  if (error) throw error
-  if (data) return { event: toDetail(data as EventRow, appOrigin), outcome: 'updated' }
-
-  const current = await findOwnedEventRow(ownerId, eventId)
-  return current ? { outcome: 'conflict' } : { outcome: 'not_found' }
+/** Ends a live event now; the rest of its timing stays as it was. */
+export async function endEvent(access: EventAccess): Promise<void> {
+  if (eventPhase(toSettings(access.row)) !== 'live') throw new HttpError(409, 'conflict', 'Only a live event can end.')
+  const now = new Date().toISOString()
+  must(
+    await db()
+      .from('events')
+      .update({
+        ends_at: now,
+        uploads_end_at: now,
+        uploads_start_at: new Date(Math.min(Date.parse(access.row.uploads_start_at as string), Date.now() - 1000)).toISOString(),
+        updated_at: now,
+      })
+      .eq('id', access.row.id),
+  )
 }
 
-export async function transitionOwnedEvent(
-  ownerId: string,
-  eventId: string,
-  currentStatus: 'draft' | 'live',
-  nextStatus: 'ended' | 'live',
-  appOrigin: string,
-): Promise<EventMutationResult> {
-  const { data, error } = await getServerDataClient()
-    .from('events')
-    .update({ status: nextStatus, updated_at: new Date().toISOString() })
-    .eq('id', eventId)
-    .eq('owner_id', ownerId)
-    .eq('status', currentStatus)
-    .select(EVENT_COLUMNS)
-    .maybeSingle()
+export async function rotateToken(access: EventAccess, link: 'join' | 'show'): Promise<void> {
+  must(
+    await db()
+      .from('events')
+      .update({ [`${link}_token`]: createToken(), updated_at: new Date().toISOString() })
+      .eq('id', access.row.id),
+  )
+}
 
-  if (error) throw error
-  if (data) return { event: toDetail(data as EventRow, appOrigin), outcome: 'updated' }
+export async function setCohost(access: EventAccess, host: Host, email: string, add: boolean): Promise<void> {
+  if (access.role !== 'owner') throw new HttpError(403, 'forbidden', 'Only the owner manages co-hosts.')
+  if (add && email === host.email) throw invalid('You already own this event.')
+  const grants = db().from('event_cohosts')
+  must(
+    add
+      ? await grants.upsert({ event_id: access.row.id, email }, { ignoreDuplicates: true })
+      : await grants.delete().eq('event_id', access.row.id).eq('email', email),
+  )
+}
 
-  const current = await findOwnedEventRow(ownerId, eventId)
-  return current ? { outcome: 'conflict' } : { outcome: 'not_found' }
+/** Marks photos deleted, then removes their objects; a failed removal is logged by the caller. */
+export async function deletePhotos(eventId: string, ids: readonly string[]): Promise<void> {
+  const rows = must(
+    await db().rpc('moderate_photos', { p_event_id: eventId, p_ids: ids, p_action: 'delete' }),
+  ) as { id: string; remove_objects: boolean }[]
+  await remove(
+    rows.filter((row) => row.remove_objects).flatMap((row) => [photoPath(eventId, row.id), thumbPath(eventId, row.id)]),
+  )
+}
+
+export async function assignRetention(): Promise<void> {
+  must(await db().rpc('assign_event_retention', { p_quota_bytes: env().storageQuotaBytes }))
 }

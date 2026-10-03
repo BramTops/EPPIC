@@ -1,60 +1,50 @@
-import { getServerSupabaseClient } from './supabase.js'
+import { db } from './db.js'
+import { HttpError } from './http.js'
 
-export const PHOTO_BUCKET = 'event-photos'
-export const MAX_PHOTO_BYTES = 5 * 1024 * 1024
-export const NORMALIZED_PHOTO_TYPE = 'image/webp'
-export const PHOTO_READ_URL_TTL_SECONDS = 5 * 60
+const BUCKET = 'event-photos'
+export const READ_URL_TTL_SECONDS = 60 * 60
 
-export class StorageOperationError extends Error {
-  readonly code = 'storage_operation_failed'
+const bucket = () => db().storage.from(BUCKET)
+const storageFailed = () => new HttpError(502, 'upload_failed', 'Photo storage is unavailable. Try again.')
 
-  constructor() {
-    super('A private Storage operation failed')
-    this.name = 'StorageOperationError'
+// Paths are derived from server-generated ids, never chosen by a client.
+export const photoPath = (eventId: string, photoId: string) => `events/${eventId}/${photoId}.webp`
+export const thumbPath = (eventId: string, photoId: string) => `events/${eventId}/${photoId}.thumb.webp`
+
+/** Signed upload URL without upsert: an issued path can be written once. */
+export async function signUpload(path: string): Promise<string> {
+  const { data, error } = await bucket().createSignedUploadUrl(path, { upsert: false })
+  if (error || !data) throw storageFailed()
+  return data.signedUrl
+}
+
+/** Signs many reads in one Storage request; returns null for missing objects. */
+export async function signReads(paths: readonly string[]): Promise<(string | null)[]> {
+  if (paths.length === 0) return []
+  const { data, error } = await bucket().createSignedUrls([...paths], READ_URL_TTL_SECONDS)
+  if (error || !data) throw storageFailed()
+  return data.map((entry) => (entry.error || !entry.signedUrl ? null : entry.signedUrl))
+}
+
+export async function download(path: string): Promise<Uint8Array | null> {
+  const { data, error } = await bucket().download(path)
+  if (error || !data) return null
+  return new Uint8Array(await data.arrayBuffer())
+}
+
+export async function remove(paths: readonly string[]): Promise<void> {
+  for (let index = 0; index < paths.length; index += 100) {
+    const { error } = await bucket().remove(paths.slice(index, index + 100))
+    if (error) throw error
   }
 }
 
-export async function createSignedPhotoUpload(
-  objectPath: string,
-): Promise<Readonly<{ path: string; token: string }>> {
-  const { data, error } = await getServerSupabaseClient()
-    .storage.from(PHOTO_BUCKET)
-    .createSignedUploadUrl(objectPath, { upsert: false })
-
-  if (error || !data || data.path !== objectPath) throw new StorageOperationError()
-  return { path: data.path, token: data.token }
-}
-
-export async function inspectPhotoObject(
-  objectPath: string,
-): Promise<Readonly<{ byteSize: number; contentType: string }>> {
-  const { data, error } = await getServerSupabaseClient().storage.from(PHOTO_BUCKET).info(objectPath)
-  if (error || !data) throw new StorageOperationError()
-
-  const byteSize = data.size ?? data.metadata?.size
-  const contentType = data.contentType ?? data.metadata?.mimetype
-  if (typeof byteSize !== 'number' || typeof contentType !== 'string') {
-    throw new StorageOperationError()
+/** Removes every object under one event prefix (events/<id>/). */
+export async function removeEventObjects(eventId: string): Promise<void> {
+  for (;;) {
+    const { data, error } = await bucket().list(`events/${eventId}`, { limit: 1000 })
+    if (error) throw error
+    if (!data || data.length === 0) return
+    await remove(data.map((object) => `events/${eventId}/${object.name}`))
   }
-
-  return { byteSize, contentType: contentType.toLowerCase() }
-}
-
-export async function createSignedPhotoRead(
-  objectPath: string,
-): Promise<Readonly<{ expiresAt: string; url: string }>> {
-  const { data, error } = await getServerSupabaseClient()
-    .storage.from(PHOTO_BUCKET)
-    .createSignedUrl(objectPath, PHOTO_READ_URL_TTL_SECONDS)
-
-  if (error || !data?.signedUrl) throw new StorageOperationError()
-  return {
-    expiresAt: new Date(Date.now() + PHOTO_READ_URL_TTL_SECONDS * 1_000).toISOString(),
-    url: data.signedUrl,
-  }
-}
-
-export async function deletePhotoObject(objectPath: string): Promise<void> {
-  const { error } = await getServerSupabaseClient().storage.from(PHOTO_BUCKET).remove([objectPath])
-  if (error) throw new StorageOperationError()
 }

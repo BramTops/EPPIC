@@ -1,301 +1,329 @@
-import { randomUUID } from 'node:crypto'
+import { LIMITS, PHOTO_BOX, THUMB_BOX, eventPhase, hostUploadOpen, uploadPhase } from '../shared/rules.js'
+import type {
+  GuestUploadStatus,
+  HostPhoto,
+  JoinState,
+  ModerationAction,
+  Reservation,
+  ShowPhoto,
+  ShowSnapshot,
+} from '../shared/types.js'
+import type { Host } from './auth.js'
+import { db, must } from './db.js'
+import { env } from './env.js'
+import { type EventRow, toSettings } from './events.js'
+import { HttpError, notFound } from './http.js'
+import { download, photoPath, READ_URL_TTL_SECONDS, remove, signReads, signUpload, thumbPath } from './storage.js'
+import { inspectWebp } from './webp.js'
 
-import type { JoinEvent } from './events.js'
-import { getServerDataClient } from './data.js'
-import {
-  createSignedPhotoRead,
-  inspectPhotoObject,
-  MAX_PHOTO_BYTES,
-  NORMALIZED_PHOTO_TYPE,
-} from './storage.js'
-
-export type FinalizedPhotoStatus = 'accepted' | 'pending'
-export type PhotoStatus = FinalizedPhotoStatus | 'deleted' | 'rejected' | 'reserved'
+const IN_FLIGHT_MS = 5 * 60_000
+// Show pages reuse cached read URLs until they are this close to expiry.
+const REFRESH_WITHIN_MS = 10 * 60_000
 
 type PhotoRow = Readonly<{
-  byte_size: number | null
-  created_at: string
-  deleted_at: string | null
+  id: string
   event_id: string
-  height: number | null
-  id: string
-  object_path: string
-  status: PhotoStatus
-  updated_at: string
-  width: number | null
-}>
-
-export type PhotoSummary = Readonly<{
-  byteSize: number
-  createdAt: string
-  height: number
-  id: string
-  status: Exclude<PhotoStatus, 'deleted' | 'reserved'>
-  updatedAt: string
+  status: string
+  host_upload: boolean
   width: number
-}>
-
-export type ModerationPhoto = PhotoSummary &
-  Readonly<{
-    readUrl: string
-    readUrlExpiresAt: string
-  }>
-
-export type AcceptedPhotoPath = Readonly<{
-  id: string
-  objectPath: string
-}>
-
-export type ModerationAction = 'accept' | 'delete' | 'reject'
-
-export type ModerationResult =
-  | Readonly<{ outcome: 'conflict' }>
-  | Readonly<{ outcome: 'not_found' }>
-  | Readonly<{
-      objectPath: string | null
-      outcome: 'completed' | 'updated'
-      photo: Readonly<{ id: string; status: Exclude<PhotoStatus, 'reserved'> }>
-    }>
-
-export type PhotoReservation = Readonly<{
-  id: string
-  objectPath: string
-}>
-
-export type FinalizeFields = Readonly<{
-  byteSize: number
   height: number
-  width: number
+  group_id: string | null
+  display_count: number
+  last_shown_at: string | null
+  created_at: string
 }>
 
-export type FinalizeResult =
-  | Readonly<{ outcome: 'conflict' | 'event_not_live' | 'invalid_photo' | 'not_found' }>
-  | Readonly<{ outcome: 'finalized'; photo: Readonly<{ id: string; status: FinalizedPhotoStatus }> }>
+const iso = (value: string) => new Date(value).toISOString()
 
-const PHOTO_COLUMNS =
-  'id, event_id, object_path, status, width, height, byte_size, created_at, updated_at, deleted_at'
+export async function listHostPhotos(eventId: string): Promise<HostPhoto[]> {
+  const rows = must(
+    await db()
+      .from('photos')
+      .select('id, status, host_upload, width, height, group_id, display_count, created_at')
+      .eq('event_id', eventId)
+      .in('status', ['pending', 'accepted'])
+      .order('created_at', { ascending: false }),
+  ) as PhotoRow[]
 
-function matchingFinalization(row: PhotoRow, fields: FinalizeFields): boolean {
-  return (
-    row.width === fields.width &&
-    row.height === fields.height &&
-    row.byte_size === fields.byteSize
-  )
+  const groupSizes = new Map<string, number>()
+  for (const row of rows) if (row.group_id) groupSizes.set(row.group_id, (groupSizes.get(row.group_id) ?? 1) + 1)
+
+  const urls = await signReads(rows.flatMap((row) => [thumbPath(eventId, row.id), photoPath(eventId, row.id)]))
+  return rows.map((row, index) => ({
+    id: row.id,
+    status: row.status as HostPhoto['status'],
+    createdAt: iso(row.created_at),
+    width: row.width,
+    height: row.height,
+    hostUpload: row.host_upload,
+    groupId: row.group_id,
+    groupSize: row.group_id ? (groupSizes.get(row.group_id) ?? 2) : (groupSizes.get(row.id) ?? 1),
+    displayCount: row.display_count,
+    thumbUrl: urls[index * 2] ?? '',
+    fullUrl: urls[index * 2 + 1] ?? '',
+  }))
 }
 
-function finalizedResult(id: string, status: FinalizedPhotoStatus): FinalizeResult {
-  return {
-    outcome: 'finalized',
-    photo: { id, status },
+/**
+ * Rejected photos lose their Storage objects immediately but keep a minimal
+ * row: the guest's status view and upload allowance both depend on it.
+ */
+export async function moderate(eventId: string, ids: readonly string[], action: ModerationAction): Promise<number> {
+  const rows = must(
+    await db().rpc('moderate_photos', { p_event_id: eventId, p_ids: ids, p_action: action }),
+  ) as { id: string; remove_objects: boolean }[]
+  await remove(
+    rows.filter((row) => row.remove_objects).flatMap((row) => [photoPath(eventId, row.id), thumbPath(eventId, row.id)]),
+  )
+  return rows.length
+}
+
+export async function regroup(eventId: string, photoId: string, action: 'promote' | 'separate'): Promise<void> {
+  const changed = must(
+    await db().rpc('regroup_photo', { p_event_id: eventId, p_photo_id: photoId, p_action: action }),
+  ) as boolean
+  if (!changed) throw new HttpError(409, 'conflict', 'This photo is not part of a group.')
+}
+
+async function uploadUrls(eventId: string, photoId: string): Promise<Reservation> {
+  const [uploadUrl, thumbUploadUrl] = await Promise.all([
+    signUpload(photoPath(eventId, photoId)),
+    signUpload(thumbPath(eventId, photoId)),
+  ])
+  return { photoId, uploadUrl, thumbUploadUrl }
+}
+
+/** Host and co-host uploads bypass guest limits and moderation. */
+export async function reserveHostPhoto(event: EventRow, host: Host, submissionId: string): Promise<Reservation> {
+  if (!hostUploadOpen(toSettings(event))) {
+    throw new HttpError(409, 'uploads_closed', 'Host uploads open seven days before the event and close when it ends.')
+  }
+  const inserted = await db()
+    .from('photos')
+    .insert({ event_id: event.id, submission_id: submissionId, host_upload: true, uploader_id: host.id, uploader_email: host.email })
+    .select('id, status')
+    .single()
+  const row = (
+    inserted.error?.code === '23505'
+      ? must(
+          await db().from('photos').select('id, status').eq('event_id', event.id).eq('submission_id', submissionId).single(),
+        )
+      : must(inserted)
+  ) as { id: string; status: string }
+  return row.status === 'reserved' ? uploadUrls(event.id, row.id) : { photoId: row.id }
+}
+
+export async function reserveGuestPhoto(event: EventRow, guestId: string, submissionId: string): Promise<Reservation> {
+  if (uploadPhase(toSettings(event)) !== 'open') throw new HttpError(409, 'uploads_closed', 'Uploads are closed.')
+  const result = must(
+    await db()
+      .rpc('reserve_guest_photo', {
+        p_event_id: event.id,
+        p_guest_id: guestId,
+        p_submission_id: submissionId,
+        p_cooldown_seconds: event.guest_cooldown_seconds,
+        p_photo_limit: event.guest_photo_limit,
+      })
+      .single(),
+  ) as { photo_id: string | null; outcome: string; retry_at: string | null }
+
+  switch (result.outcome) {
+    case 'reserved':
+      return uploadUrls(event.id, result.photo_id!)
+    case 'exists':
+      return { photoId: result.photo_id! }
+    case 'in_flight':
+      throw new HttpError(409, 'upload_in_progress', 'Another upload from this device is still in progress.')
+    case 'limit':
+      throw new HttpError(429, 'limit_reached', 'The photo limit for this event is reached.')
+    case 'cooldown':
+      throw new HttpError(429, 'cooldown', 'Wait a moment before the next photo.', { retryAt: iso(result.retry_at!) })
+    default:
+      throw new HttpError(409, 'conflict', 'This upload cannot be reused.')
   }
 }
 
-async function findEventPhoto(eventId: string, photoId: string): Promise<PhotoRow | null> {
-  const { data, error } = await getServerDataClient()
-    .from('photos')
-    .select(PHOTO_COLUMNS)
-    .eq('id', photoId)
-    .eq('event_id', eventId)
-    .maybeSingle()
-
-  if (error) throw error
-  return data as PhotoRow | null
+async function failPhoto(eventId: string, photoId: string): Promise<void> {
+  must(
+    await db()
+      .from('photos')
+      .update({ status: 'failed', updated_at: new Date().toISOString() })
+      .eq('id', photoId)
+      .eq('event_id', eventId)
+      .eq('status', 'reserved'),
+  )
+  await remove([photoPath(eventId, photoId), thumbPath(eventId, photoId)]).catch(() => undefined)
 }
 
-export async function reservePhoto(eventId: string): Promise<PhotoReservation> {
-  const id = randomUUID()
-  const objectPath = `events/${eventId}/${id}.webp`
-  const { error } = await getServerDataClient().from('photos').insert({
-    event_id: eventId,
-    id,
-    object_path: objectPath,
-  })
-
-  if (error) throw error
-  return { id, objectPath }
-}
-
+/**
+ * Verifies both uploaded objects before the photo can become pending or
+ * accepted. Dimensions come from the files themselves, not from the client.
+ */
 export async function finalizePhoto(
-  event: JoinEvent,
-  photoId: string,
-  fields: FinalizeFields,
-): Promise<FinalizeResult> {
-  const current = await findEventPhoto(event.id, photoId)
-  if (!current) return { outcome: 'not_found' }
-
-  if (current.status === 'accepted' || current.status === 'pending') {
-    return matchingFinalization(current, fields)
-      ? finalizedResult(current.id, current.status)
-      : { outcome: 'conflict' }
-  }
-
-  if (current.status !== 'reserved') return { outcome: 'conflict' }
-  if (event.status !== 'live') return { outcome: 'event_not_live' }
-
-  const inspected = await inspectPhotoObject(current.object_path)
-  if (
-    inspected.byteSize !== fields.byteSize ||
-    inspected.byteSize < 1 ||
-    inspected.byteSize > MAX_PHOTO_BYTES ||
-    inspected.contentType !== NORMALIZED_PHOTO_TYPE
-  ) {
-    return { outcome: 'invalid_photo' }
-  }
-
-  const { data, error } = await getServerDataClient()
-    .rpc('finalize_photo_reservation', {
-      p_byte_size: inspected.byteSize,
-      p_event_id: event.id,
-      p_height: fields.height,
-      p_photo_id: current.id,
-      p_width: fields.width,
-    })
-
-  if (error) throw error
-  const finalized = (
-    data as readonly { photo_id: string; photo_status: FinalizedPhotoStatus }[] | null
-  )?.[0]
-  if (finalized) {
-    return finalizedResult(finalized.photo_id, finalized.photo_status)
-  }
-
-  const concurrent = await findEventPhoto(event.id, photoId)
-  if (
-    concurrent &&
-    (concurrent.status === 'accepted' || concurrent.status === 'pending') &&
-    matchingFinalization(concurrent, fields)
-  ) {
-    return finalizedResult(concurrent.id, concurrent.status)
-  }
-
-  if (concurrent?.status === 'reserved') return { outcome: 'event_not_live' }
-  return { outcome: concurrent ? 'conflict' : 'not_found' }
-}
-
-export async function listFinalizedEventPhotos(eventId: string): Promise<readonly PhotoSummary[]> {
-  const { data, error } = await getServerDataClient()
-    .from('photos')
-    .select(PHOTO_COLUMNS)
-    .eq('event_id', eventId)
-    .in('status', ['pending', 'accepted', 'rejected'])
-    .order('created_at', { ascending: false })
-
-  if (error) throw error
-
-  return ((data ?? []) as PhotoRow[]).map((row) => ({
-    byteSize: row.byte_size as number,
-    createdAt: row.created_at,
-    height: row.height as number,
-    id: row.id,
-    status: row.status as PhotoSummary['status'],
-    updatedAt: row.updated_at,
-    width: row.width as number,
-  }))
-}
-
-function toSummary(row: PhotoRow): PhotoSummary {
-  return {
-    byteSize: row.byte_size as number,
-    createdAt: row.created_at,
-    height: row.height as number,
-    id: row.id,
-    status: row.status as PhotoSummary['status'],
-    updatedAt: row.updated_at,
-    width: row.width as number,
-  }
-}
-
-export async function listModerationPhotos(eventId: string): Promise<readonly ModerationPhoto[]> {
-  const { data, error } = await getServerDataClient()
-    .from('photos')
-    .select(PHOTO_COLUMNS)
-    .eq('event_id', eventId)
-    .in('status', ['pending', 'accepted', 'rejected'])
-    .order('created_at', { ascending: false })
-
-  if (error) throw error
-
-  return await Promise.all(
-    ((data ?? []) as PhotoRow[]).map(async (row) => {
-      const read = await createSignedPhotoRead(row.object_path)
-      return { ...toSummary(row), readUrl: read.url, readUrlExpiresAt: read.expiresAt }
-    }),
-  )
-}
-
-export async function listAcceptedPhotoPaths(eventId: string): Promise<readonly AcceptedPhotoPath[]> {
-  const { data, error } = await getServerDataClient()
-    .from('photos')
-    .select('id, object_path')
-    .eq('event_id', eventId)
-    .eq('status', 'accepted')
-    .order('created_at', { ascending: false })
-
-  if (error) throw error
-  return ((data ?? []) as readonly { id: string; object_path: string }[]).map((row) => ({
-    id: row.id,
-    objectPath: row.object_path,
-  }))
-}
-
-function targetStatus(action: ModerationAction): 'accepted' | 'deleted' | 'rejected' {
-  return action === 'accept' ? 'accepted' : action === 'reject' ? 'rejected' : 'deleted'
-}
-
-function allowedCurrentStatus(action: ModerationAction): readonly PhotoStatus[] {
-  return action === 'delete' ? ['pending', 'accepted', 'rejected'] : ['pending']
-}
-
-export async function moderatePhoto(
   eventId: string,
   photoId: string,
-  action: ModerationAction,
-): Promise<ModerationResult> {
-  const current = await findEventPhoto(eventId, photoId)
-  if (!current) return { outcome: 'not_found' }
+  phash: string | null,
+  guestId: string | null,
+): Promise<'pending' | 'accepted'> {
+  let query = db().from('photos').select('status').eq('id', photoId).eq('event_id', eventId)
+  query = guestId ? query.eq('guest_id', guestId) : query.eq('host_upload', true)
+  const row = must(await query.maybeSingle()) as { status: string } | null
+  if (!row) throw notFound('Upload not found.')
+  if (row.status === 'pending' || row.status === 'accepted') return row.status
+  if (row.status !== 'reserved') throw new HttpError(409, 'invalid_photo', 'This upload failed. Choose the photo again.')
 
-  const nextStatus = targetStatus(action)
-  if (current.status === nextStatus) {
-    return {
-      objectPath: null,
-      outcome: 'completed',
-      photo: { id: current.id, status: current.status as Exclude<PhotoStatus, 'reserved'> },
-    }
-  }
-  if (!allowedCurrentStatus(action).includes(current.status)) return { outcome: 'conflict' }
-
-  const update = {
-    deleted_at: nextStatus === 'deleted' ? new Date().toISOString() : null,
-    status: nextStatus,
-    updated_at: new Date().toISOString(),
-  }
-  const { data, error } = await getServerDataClient()
-    .from('photos')
-    .update(update)
-    .eq('id', photoId)
-    .eq('event_id', eventId)
-    .eq('status', current.status)
-    .select(PHOTO_COLUMNS)
-    .maybeSingle()
-
-  if (error) throw error
-  if (data) {
-    const updated = data as PhotoRow
-    return {
-      objectPath: nextStatus === 'deleted' ? updated.object_path : null,
-      outcome: 'updated',
-      photo: { id: updated.id, status: updated.status as Exclude<PhotoStatus, 'reserved'> },
-    }
+  const [full, thumb] = await Promise.all([download(photoPath(eventId, photoId)), download(thumbPath(eventId, photoId))])
+  if (!full || !thumb) throw new HttpError(409, 'upload_failed', 'The upload did not arrive. Try again.')
+  const fullInfo = inspectWebp(full)
+  const thumbInfo = inspectWebp(thumb)
+  if (
+    !fullInfo ||
+    !thumbInfo ||
+    full.length > LIMITS.photoBytes ||
+    thumb.length > LIMITS.thumbBytes ||
+    fullInfo.width > PHOTO_BOX.width ||
+    fullInfo.height > PHOTO_BOX.height ||
+    thumbInfo.width > THUMB_BOX.width ||
+    thumbInfo.height > THUMB_BOX.height
+  ) {
+    await failPhoto(eventId, photoId)
+    throw new HttpError(422, 'invalid_photo', 'The processed photo is not valid.')
   }
 
-  const concurrent = await findEventPhoto(eventId, photoId)
-  if (!concurrent) return { outcome: 'not_found' }
-  if (concurrent.status === nextStatus) {
-    return {
-      objectPath: null,
-      outcome: 'completed',
-      photo: { id: concurrent.id, status: concurrent.status as Exclude<PhotoStatus, 'reserved'> },
-    }
+  const status = must(
+    await db().rpc('finalize_photo', {
+      p_photo_id: photoId,
+      p_width: fullInfo.width,
+      p_height: fullInfo.height,
+      p_byte_size: full.length,
+      p_thumb_byte_size: thumb.length,
+      p_phash: phash,
+    }),
+  ) as string
+  if (status !== 'pending' && status !== 'accepted') throw new HttpError(409, 'conflict', 'This upload changed. Try again.')
+  return status
+}
+
+/** A guest whose transfer failed releases the in-flight slot; the attempt still counts. */
+export async function abandonGuestPhoto(eventId: string, photoId: string, guestId: string): Promise<void> {
+  must(
+    await db()
+      .from('photos')
+      .update({ status: 'failed', updated_at: new Date().toISOString() })
+      .eq('id', photoId)
+      .eq('event_id', eventId)
+      .eq('guest_id', guestId)
+      .eq('status', 'reserved'),
+  )
+}
+
+export async function joinState(event: EventRow, guestId: string): Promise<JoinState> {
+  const settings = toSettings(event)
+  const rows = must(
+    await db()
+      .from('photos')
+      .select('id, status, created_at')
+      .eq('event_id', event.id)
+      .eq('guest_id', guestId)
+      .order('created_at', { ascending: false })
+      .limit(LIMITS.guestPhotoLimit.max + 20),
+  ) as PhotoRow[]
+
+  const now = Date.now()
+  const inFlight = (row: PhotoRow) => row.status === 'reserved' && now - Date.parse(row.created_at) < IN_FLIGHT_MS
+  const counted = rows.filter((row) => row.status !== 'reserved' || inFlight(row))
+  const last = counted[0]
+  const statusOf = (row: PhotoRow): GuestUploadStatus =>
+    row.status === 'reserved' ? (inFlight(row) ? 'processing' : 'failed') : (row.status as GuestUploadStatus)
+
+  return {
+    event: {
+      publicTitle: settings.publicTitle,
+      publicSubtitle: settings.publicSubtitle,
+      moderationMode: settings.moderationMode,
+      allowCamera: settings.allowCamera,
+      allowLibrary: settings.allowLibrary,
+      uploadsStartAt: settings.uploadsStartAt,
+      uploadsEndAt: settings.uploadsEndAt,
+      cooldownSeconds: settings.guestCooldownSeconds,
+      photoLimit: settings.guestPhotoLimit,
+    },
+    guest: {
+      used: counted.length,
+      nextAllowedAt: last ? new Date(Date.parse(last.created_at) + settings.guestCooldownSeconds * 1000).toISOString() : null,
+      // Deleted photos simply disappear from the guest's list.
+      uploads: rows
+        .filter((row) => row.status !== 'deleted')
+        .slice(0, 30)
+        .map((row) => ({ id: row.id, status: statusOf(row) })),
+    },
+    serverTime: new Date().toISOString(),
   }
-  return { outcome: 'conflict' }
+}
+
+/**
+ * Authoritative slideshow state. A similarity-group member is shown only
+ * while its representative is not itself accepted, so near-duplicates rotate
+ * once but stay downloadable. The show URL holder also receives the join URL
+ * unless the host hid the invitation, because the screen displays it.
+ */
+export async function showSnapshot(
+  event: EventRow,
+  cached: ReadonlyMap<string, number>,
+  shown: readonly string[],
+): Promise<ShowSnapshot> {
+  const settings = toSettings(event)
+  const phase = eventPhase(settings)
+  const display = {
+    publicTitle: settings.publicTitle,
+    publicSubtitle: settings.publicSubtitle,
+    titleStyle: settings.titleStyle,
+    subtitleStyle: settings.subtitleStyle,
+    titleEffect: settings.titleEffect,
+    subtitleEffect: settings.subtitleEffect,
+    slideSeconds: settings.slideSeconds,
+    inviteMode: settings.inviteMode,
+    startsAt: settings.startsAt,
+    endsAt: settings.endsAt,
+  }
+  const base = { phase, display, serverTime: new Date().toISOString() }
+  if (phase !== 'live') return { ...base, joinUrl: null, photos: [] }
+
+  if (shown.length > 0) must(await db().rpc('record_photo_displays', { p_event_id: event.id, p_ids: shown }))
+
+  const rows = must(
+    await db()
+      .from('photos')
+      .select('id, group_id, display_count, last_shown_at, created_at')
+      .eq('event_id', event.id)
+      .eq('status', 'accepted'),
+  ) as PhotoRow[]
+  const accepted = new Set(rows.map((row) => row.id))
+  const eligible = rows.filter((row) => !row.group_id || !accepted.has(row.group_id))
+
+  const now = Date.now()
+  const stale = eligible.filter((row) => (cached.get(row.id) ?? 0) - now < REFRESH_WITHIN_MS)
+  const urls = await signReads(stale.map((row) => photoPath(event.id, row.id)))
+  const fresh = new Map(stale.map((row, index) => [row.id, urls[index]]))
+  const expiresAt = new Date(now + READ_URL_TTL_SECONDS * 1000).toISOString()
+
+  const photos: ShowPhoto[] = eligible.flatMap((row) => {
+    const url = fresh.get(row.id)
+    if (url === null) return []
+    return [
+      {
+        id: row.id,
+        createdAt: iso(row.created_at),
+        displayCount: row.display_count,
+        lastShownAt: row.last_shown_at ? iso(row.last_shown_at) : null,
+        ...(url ? { url, expiresAt } : {}),
+      },
+    ]
+  })
+
+  return {
+    ...base,
+    joinUrl: settings.inviteMode === 'hidden' ? null : `${env().appOrigin}/join#${event.join_token}`,
+    photos,
+  }
 }
