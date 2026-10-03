@@ -12,7 +12,7 @@ import {
 } from '../shared/rules.js'
 import type { EventDetail, EventSettings, EventSummary, Role } from '../shared/types.js'
 import type { Host } from './auth.js'
-import { db, must } from './db.js'
+import { allRows, db, must } from './db.js'
 import { env } from './env.js'
 import { HttpError, invalid, notFound } from './http.js'
 import { photoPath, remove, thumbPath } from './storage.js'
@@ -103,8 +103,19 @@ export function readSettings(body: Record<string, unknown>): Partial<EventSettin
 
 const createToken = () => randomBytes(32).toString('base64url')
 
-function expired(row: Pick<EventRow, 'delete_after'>, now = Date.now()): boolean {
-  return row.delete_after !== null && Date.parse(row.delete_after) <= now
+function expired(row: Pick<EventRow, 'delete_after'> & { ends_at?: unknown }, now = Date.now()): boolean {
+  const deadline = row.delete_after ? Date.parse(row.delete_after) :
+    typeof row.ends_at === 'string' ? Date.parse(row.ends_at) + LIMITS.retentionDays * 86_400_000 : Number.POSITIVE_INFINITY
+  return deadline <= now
+}
+
+/** Ended events receive their immutable deadline even when cron has not run. */
+async function ensureRetention(row: EventRow): Promise<void> {
+  if (row.delete_after !== null || Date.parse(row.ends_at as string) > Date.now()) return
+  await assignRetention()
+  const latest = must(await db().from('events').select('delete_after').eq('id', row.id).maybeSingle()) as { delete_after: string | null } | null
+  if (!latest) throw notFound('Event not found.')
+  row.delete_after = latest.delete_after
 }
 
 function scheduleError(settings: EventSettings, creating: boolean): HttpError | null {
@@ -123,6 +134,8 @@ export async function eventByToken(column: 'join_token' | 'show_token', token: s
     await db().from('events').select(EVENT_SELECT).eq(column, token).eq('enabled', true).maybeSingle(),
   ) as EventRow | null
   if (!row || expired(row)) throw notFound('This event link is not valid.')
+  await ensureRetention(row)
+  if (expired(row)) throw notFound('This event link is not valid.')
   return row
 }
 
@@ -140,6 +153,8 @@ export async function eventForHost(host: Host, eventId: string): Promise<EventAc
   ) as (EventRow & { event_cohosts: unknown[] }) | null
   const role: Role | null = !row ? null : row.owner_id === host.id ? 'owner' : row.event_cohosts.length > 0 ? 'cohost' : null
   if (!row || !role || expired(row)) throw notFound('Event not found.')
+  await ensureRetention(row)
+  if (expired(row)) throw notFound('Event not found.')
   return { row, role }
 }
 
@@ -174,10 +189,14 @@ export async function listEvents(host: Host): Promise<EventSummary[]> {
 export async function eventDetail(access: EventAccess): Promise<EventDetail> {
   const { row, role } = access
   const [counts, cohosts] = await Promise.all([
-    db().from('photos').select('status').eq('event_id', row.id).in('status', ['pending', 'accepted']),
+    allRows((after, limit) => {
+      const query = db().from('photos').select('id, status').eq('event_id', row.id)
+        .in('status', ['pending', 'accepted']).order('id').limit(limit)
+      return after ? query.gt('id', after) : query
+    }),
     role === 'owner' ? db().from('event_cohosts').select('email').eq('event_id', row.id).order('created_at') : null,
   ])
-  const statuses = (must(counts) as { status: string }[]).map((photo) => photo.status)
+  const statuses = (counts as { status: string }[]).map((photo) => photo.status)
   const pending = statuses.filter((status) => status === 'pending').length
   return {
     ...toSettings(row),
@@ -229,6 +248,9 @@ export async function createEvent(host: Host, input: Partial<EventSettings>): Pr
     .select('id')
     .single()
   if (nameTaken(result.error)) throw new HttpError(409, 'name_taken', 'You already have an event with this name.')
+  if (result.error?.code === '42501' && result.error.message.includes('event_owner_inactive')) {
+    throw new HttpError(403, 'suspended', 'This account is suspended.')
+  }
   return (must(result) as { id: string }).id
 }
 
@@ -255,16 +277,16 @@ export async function updateEvent(
 
   let doomed: string[] = []
   if (Date.parse(next.startsAt) > Date.parse(current.startsAt)) {
-    doomed = (
-      must(
-        await db()
+    doomed = (await allRows((after, limit) => {
+        const query = db()
           .from('photos')
           .select('id')
           .eq('event_id', access.row.id)
           .in('status', ['pending', 'accepted'])
-          .lt('created_at', preloadCutoff(next.startsAt)),
-      ) as { id: string }[]
-    ).map((photo) => photo.id)
+          .lt('created_at', preloadCutoff(next.startsAt))
+          .order('id').limit(limit)
+        return after ? query.gt('id', after) : query
+    })).map((photo) => photo.id)
     if (doomed.length > 0 && confirmDeletions !== doomed.length) {
       throw new HttpError(409, 'confirmation_required', 'Rescheduling deletes preloaded photos.', {
         count: doomed.length,
@@ -285,18 +307,8 @@ export async function updateEvent(
 /** Ends a live event now; the rest of its timing stays as it was. */
 export async function endEvent(access: EventAccess): Promise<void> {
   if (eventPhase(toSettings(access.row)) !== 'live') throw new HttpError(409, 'conflict', 'Only a live event can end.')
-  const now = new Date().toISOString()
-  must(
-    await db()
-      .from('events')
-      .update({
-        ends_at: now,
-        uploads_end_at: now,
-        uploads_start_at: new Date(Math.min(Date.parse(access.row.uploads_start_at as string), Date.now() - 1000)).toISOString(),
-        updated_at: now,
-      })
-      .eq('id', access.row.id),
-  )
+  const ended = must(await db().rpc('end_event', { p_event_id: access.row.id, p_quota_bytes: env().storageQuotaBytes })) as boolean
+  if (!ended) throw new HttpError(409, 'conflict', 'Only a live event can end.')
 }
 
 export async function rotateToken(access: EventAccess, link: 'join' | 'show'): Promise<void> {

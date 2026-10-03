@@ -9,12 +9,12 @@ import type {
   ShowSnapshot,
 } from '../shared/types.js'
 import type { Host } from './auth.js'
-import { db, must } from './db.js'
+import { allRows, db, must } from './db.js'
 import { env } from './env.js'
 import { type EventRow, toSettings } from './events.js'
 import { HttpError, notFound } from './http.js'
 import { download, photoPath, READ_URL_TTL_SECONDS, remove, signReads, signUpload, thumbPath } from './storage.js'
-import { inspectWebp } from './webp.js'
+import { validateWebp } from './webp.js'
 
 const IN_FLIGHT_MS = 5 * 60_000
 // Show pages reuse cached read URLs until they are this close to expiry.
@@ -36,14 +36,17 @@ type PhotoRow = Readonly<{
 const iso = (value: string) => new Date(value).toISOString()
 
 export async function listHostPhotos(eventId: string): Promise<HostPhoto[]> {
-  const rows = must(
-    await db()
+  const rows = (await allRows((after, limit) => {
+    const query = db()
       .from('photos')
       .select('id, status, host_upload, width, height, group_id, display_count, created_at')
       .eq('event_id', eventId)
       .in('status', ['pending', 'accepted'])
-      .order('created_at', { ascending: false }),
-  ) as PhotoRow[]
+      .order('id')
+      .limit(limit)
+    return after ? query.gt('id', after) : query
+  })) as PhotoRow[]
+  rows.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
 
   const groupSizes = new Map<string, number>()
   for (const row of rows) if (row.group_id) groupSizes.set(row.group_id, (groupSizes.get(row.group_id) ?? 1) + 1)
@@ -162,7 +165,7 @@ async function failPhoto(eventId: string, photoId: string): Promise<void> {
 export async function finalizePhoto(
   eventId: string,
   photoId: string,
-  phash: string | null,
+  _clientPhash: string | null,
   guestId: string | null,
 ): Promise<'pending' | 'accepted'> {
   let query = db().from('photos').select('status').eq('id', photoId).eq('event_id', eventId)
@@ -174,8 +177,10 @@ export async function finalizePhoto(
 
   const [full, thumb] = await Promise.all([download(photoPath(eventId, photoId)), download(thumbPath(eventId, photoId))])
   if (!full || !thumb) throw new HttpError(409, 'upload_failed', 'The upload did not arrive. Try again.')
-  const fullInfo = inspectWebp(full)
-  const thumbInfo = inspectWebp(thumb)
+  const [fullInfo, thumbInfo] = await Promise.all([
+    validateWebp(full, PHOTO_BOX, true),
+    validateWebp(thumb, THUMB_BOX),
+  ])
   if (
     !fullInfo ||
     !thumbInfo ||
@@ -197,7 +202,7 @@ export async function finalizePhoto(
       p_height: fullInfo.height,
       p_byte_size: full.length,
       p_thumb_byte_size: thumb.length,
-      p_phash: phash,
+      p_phash: fullInfo.phash,
     }),
   ) as string
   if (status !== 'pending' && status !== 'accepted') throw new HttpError(409, 'conflict', 'This upload changed. Try again.')
@@ -206,15 +211,18 @@ export async function finalizePhoto(
 
 /** A guest whose transfer failed releases the in-flight slot; the attempt still counts. */
 export async function abandonGuestPhoto(eventId: string, photoId: string, guestId: string): Promise<void> {
-  must(
+  const changed = must(
     await db()
       .from('photos')
       .update({ status: 'failed', updated_at: new Date().toISOString() })
       .eq('id', photoId)
       .eq('event_id', eventId)
       .eq('guest_id', guestId)
-      .eq('status', 'reserved'),
-  )
+      .eq('status', 'reserved')
+      .select('id'),
+  ) as { id: string }[]
+  // A timed-out finalize may already have succeeded: never remove its accepted photo.
+  if (changed.length > 0) await remove([photoPath(eventId, photoId), thumbPath(eventId, photoId)])
 }
 
 export async function joinState(event: EventRow, guestId: string): Promise<JoinState> {
@@ -231,8 +239,7 @@ export async function joinState(event: EventRow, guestId: string): Promise<JoinS
 
   const now = Date.now()
   const inFlight = (row: PhotoRow) => row.status === 'reserved' && now - Date.parse(row.created_at) < IN_FLIGHT_MS
-  const counted = rows.filter((row) => row.status !== 'reserved' || inFlight(row))
-  const last = counted[0]
+  const last = rows[0]
   const statusOf = (row: PhotoRow): GuestUploadStatus =>
     row.status === 'reserved' ? (inFlight(row) ? 'processing' : 'failed') : (row.status as GuestUploadStatus)
 
@@ -249,7 +256,7 @@ export async function joinState(event: EventRow, guestId: string): Promise<JoinS
       photoLimit: settings.guestPhotoLimit,
     },
     guest: {
-      used: counted.length,
+      used: rows.length,
       nextAllowedAt: last ? new Date(Date.parse(last.created_at) + settings.guestCooldownSeconds * 1000).toISOString() : null,
       // Deleted photos simply disappear from the guest's list.
       uploads: rows
@@ -291,13 +298,16 @@ export async function showSnapshot(
 
   if (shown.length > 0) must(await db().rpc('record_photo_displays', { p_event_id: event.id, p_ids: shown }))
 
-  const rows = must(
-    await db()
+  const rows = (await allRows((after, limit) => {
+    const query = db()
       .from('photos')
       .select('id, group_id, display_count, last_shown_at, created_at')
       .eq('event_id', event.id)
-      .eq('status', 'accepted'),
-  ) as PhotoRow[]
+      .eq('status', 'accepted')
+      .order('id')
+      .limit(limit)
+    return after ? query.gt('id', after) : query
+  })) as PhotoRow[]
   const accepted = new Set(rows.map((row) => row.id))
   const eligible = rows.filter((row) => !row.group_id || !accepted.has(row.group_id))
 

@@ -26,6 +26,15 @@ export async function authenticate(request: Request): Promise<Host> {
   if (error || !claims?.sub || typeof claims.email !== 'string' || claims.is_anonymous) throw unauthorized()
 
   const email = normalizeEmail(claims.email)
+  const profile = must(await db().from('profiles').select('email').eq('user_id', claims.sub).maybeSingle()) as { email: string } | null
+  // Supabase's public Auth API can change a verified email independently of
+  // this UI. A changed JWT must not acquire different email-based grants.
+  if (profile && profile.email !== email) throw unauthorized()
+  // Account creation precedes email delivery; re-check an unregistered user's
+  // invitation when the link is used, including revocation since it was sent.
+  if (!profile && !env().adminEmails.has(email) && must(await db().rpc('sign_in_eligibility', { p_email: email })) !== 'eligible') {
+    throw unauthorized()
+  }
   const state = must(
     await db().rpc('touch_profile', { p_user_id: claims.sub, p_email: email }).single(),
   ) as { suspended: boolean; deleted: boolean }
@@ -36,6 +45,14 @@ export async function authenticate(request: Request): Promise<Host> {
 
 export function requireAdmin(host: Host): void {
   if (!host.isAdmin) throw new HttpError(403, 'forbidden', 'Administrator access required.')
+}
+
+/** Ticketed downloads must still honor account suspension and immutable email identity. */
+export async function assertHostActive(host: Host): Promise<void> {
+  const profile = must(await db().from('profiles').select('email, suspended_at, deleted_at')
+    .eq('user_id', host.id).maybeSingle()) as { email: string; suspended_at: string | null; deleted_at: string | null } | null
+  if (!profile || profile.email !== host.email) throw unauthorized()
+  if (profile.suspended_at || profile.deleted_at) throw new HttpError(403, 'suspended', 'This account is suspended.')
 }
 
 /**

@@ -1,5 +1,5 @@
 import type { AdminEvent, AdminHost, AdminInvitation, AdminStats } from '../shared/types.js'
-import { db, must } from './db.js'
+import { allRows, db, must } from './db.js'
 import { notFound } from './http.js'
 import { purgeEvent } from './maintenance.js'
 
@@ -67,10 +67,14 @@ export async function events(): Promise<AdminEvent[]> {
   const [owners, photos] = await Promise.all([
     emailsById(rows.map((row) => row.owner_id as string)),
     ids.length > 0
-      ? db().from('photos').select('event_id, guest_id').in('event_id', ids).neq('status', 'reserved')
+      ? allRows((after, limit) => {
+          const query = db().from('photos').select('id, event_id, guest_id').in('event_id', ids)
+            .neq('status', 'reserved').order('id').limit(limit)
+          return after ? query.gt('id', after) : query
+        })
       : null,
   ])
-  const photoRows = photos ? (must(photos) as { event_id: string; guest_id: string | null }[]) : []
+  const photoRows = photos ? (photos as { event_id: string; guest_id: string | null }[]) : []
 
   return rows.map((row) => {
     const own = photoRows.filter((photo) => photo.event_id === row.id)
@@ -113,17 +117,19 @@ export async function deleteAccount(userId: string): Promise<void> {
   } | null
   if (!profile) throw notFound('Host not found.')
 
-  const owned = must(await db().from('events').select('id').eq('owner_id', userId)) as { id: string }[]
+  // Block access before the potentially slow Storage purge. Event insertion
+  // locks this same profile row, so the following owned-event snapshot is complete.
+  must(await db().from('profiles')
+    .update({ deleted_at: new Date().toISOString(), suspended_at: null })
+    .eq('user_id', userId).is('deleted_at', null))
+  const owned = await allRows((after, limit) => {
+    const query = db().from('events').select('id').eq('owner_id', userId).order('id').limit(limit)
+    return after ? query.gt('id', after) : query
+  })
   for (const event of owned) await purgeEvent(event.id)
 
   must(await db().from('event_cohosts').delete().eq('email', profile.email))
   must(await db().from('photos').update({ uploader_id: null, uploader_email: null }).eq('uploader_id', userId))
-  must(
-    await db()
-      .from('profiles')
-      .update({ deleted_at: new Date().toISOString(), suspended_at: null })
-      .eq('user_id', userId),
-  )
   const { error } = await db().auth.admin.updateUserById(userId, { ban_duration: BAN_FOREVER })
   if (error) throw error
 }

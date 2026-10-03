@@ -42,12 +42,27 @@ function errorBody(error: HttpError): ApiErrorBody {
   return { error: { code: error.code, message: error.message, ...(error.detail ? { detail: error.detail } : {}) } }
 }
 
-async function readBody(request: Request): Promise<Record<string, unknown>> {
+async function readBody(request: Request, maxBytes: number): Promise<Record<string, unknown>> {
   if (!request.headers.get('content-type')?.toLowerCase().startsWith('application/json')) {
     throw invalid('Content-Type must be application/json.')
   }
-  const text = await request.text()
-  if (text.length === 0 || text.length > MAX_BODY_BYTES) throw invalid('A small JSON body is required.')
+  const reader = request.body?.getReader()
+  const chunks: Uint8Array[] = []
+  let bytes = 0
+  if (reader) {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      bytes += value.byteLength
+      if (bytes > maxBytes) {
+        await reader.cancel()
+        throw invalid('A small JSON body is required.')
+      }
+      chunks.push(value)
+    }
+  }
+  const text = Buffer.concat(chunks).toString('utf8')
+  if (!bytes) throw invalid('A small JSON body is required.')
   let body: unknown
   try {
     body = JSON.parse(text)
@@ -81,7 +96,12 @@ async function report(line: string): Promise<void> {
   const dsn = env().sentryDsn
   if (!dsn) return
   sentry ??= import('@sentry/node').then((module) => {
-    module.init({ dsn, defaultIntegrations: false, tracesSampleRate: 0 })
+    module.init({
+      dsn,
+      defaultIntegrations: false,
+      dataCollection: { userInfo: false, cookies: false, httpHeaders: false, httpBodies: [], urlQueryParams: false },
+      tracesSampleRate: 0,
+    })
     return module
   })
   const module = await sentry
@@ -117,7 +137,9 @@ export function endpoint(name: string, handlers: Partial<Record<Method, RouteHan
 
         const url = new URL(request.url)
         let body: Promise<Record<string, unknown>> | undefined
-        const result = await handler({ request, url, body: () => (body ??= readBody(request)) })
+        // Show cache manifests contain up to 2,000 UUIDs and expiry timestamps.
+        const maxBytes = name === 'show' ? 256 * 1024 : MAX_BODY_BYTES
+        const result = await handler({ request, url, body: () => (body ??= readBody(request, maxBytes)) })
         return result instanceof Response ? result : json(result ?? { ok: true })
       } catch (error) {
         if (error instanceof HttpError) return json(errorBody(error), error.status)

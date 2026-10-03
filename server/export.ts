@@ -4,7 +4,7 @@ import { downloadZip } from 'client-zip'
 
 import { eventPhase } from '../shared/rules.js'
 import type { Host } from './auth.js'
-import { db, must } from './db.js'
+import { allRows, db } from './db.js'
 import { env } from './env.js'
 import { type EventAccess, toSettings } from './events.js'
 import { HttpError } from './http.js'
@@ -50,14 +50,17 @@ export function readTicket(value: string | null): Ticket {
  * bounded; WebP is already compressed, so no deflate is spent on it.
  */
 export async function exportResponse(access: EventAccess): Promise<Response> {
-  const rows = must(
-    await db()
+  const rows = (await allRows((after, limit) => {
+    const query = db()
       .from('photos')
       .select('id, byte_size, created_at')
       .eq('event_id', access.row.id)
       .eq('status', 'accepted')
-      .order('created_at'),
-  ) as { id: string; byte_size: number; created_at: string }[]
+      .order('id')
+      .limit(limit)
+    return after ? query.gt('id', after) : query
+  })) as { id: string; byte_size: number; created_at: string }[]
+  rows.sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at) || a.id.localeCompare(b.id))
 
   const files = rows.map((row, index) => ({
     id: row.id,

@@ -20,10 +20,13 @@ export async function signUpload(path: string): Promise<string> {
 
 /** Signs many reads in one Storage request; returns null for missing objects. */
 export async function signReads(paths: readonly string[]): Promise<(string | null)[]> {
-  if (paths.length === 0) return []
-  const { data, error } = await bucket().createSignedUrls([...paths], READ_URL_TTL_SECONDS)
-  if (error || !data) throw storageFailed()
-  return data.map((entry) => (entry.error || !entry.signedUrl ? null : entry.signedUrl))
+  const urls: (string | null)[] = []
+  for (let index = 0; index < paths.length; index += 500) {
+    const { data, error } = await bucket().createSignedUrls(paths.slice(index, index + 500), READ_URL_TTL_SECONDS)
+    if (error || !data) throw storageFailed()
+    urls.push(...data.map((entry) => (entry.error || !entry.signedUrl ? null : entry.signedUrl)))
+  }
+  return urls
 }
 
 export async function download(path: string): Promise<Uint8Array | null> {
