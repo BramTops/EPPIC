@@ -1,0 +1,354 @@
+.landing-shell,
+.legal-shell {
+  gap: clamp(1.5rem, 4vw, 3rem);
+}
+
+.landing-header {
+  min-height: 3rem;
+}
+
+.landing-nav,
+.landing-header .language-switch,
+.landing-footer nav {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+}
+
+.landing-header .language-switch {
+  gap: 0.65rem;
+}
+
+.landing-header .language-switch button {
+  min-width: 2rem;
+  min-height: 2.75rem;
+}
+
+.landing-header .language-switch button[aria-pressed='true'] {
+  font-weight: 850;
+  text-decoration-thickness: 2px;
+}
+
+.landing-shell .landing-main {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: clamp(1.5rem, 5vw, 4rem);
+  padding: clamp(1rem, 3vw, 2.5rem) 0 clamp(2.5rem, 6vw, 5rem);
+}
+
+.landing-shell .hero h1 {
+  max-width: 10ch;
+  font-size: clamp(3.2rem, 6.5vw, 5.6rem);
+  line-height: 1.02;
+}
+
+.landing-shell .hero .lede {
+  max-width: 31rem;
+  font-size: clamp(1.05rem, 1.65vw, 1.2rem);
+}
+
+.landing-beta {
+  max-width: 29rem;
+  margin: 1rem 0 0;
+  color: #65685f;
+  font-size: 0.85rem;
+  line-height: 1.55;
+}
+
+.landing-visual {
+  min-width: 0;
+}
+
+.landing-photo {
+  margin: 0;
+}
+
+.landing-photo-frame {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 4 / 5;
+  border-radius: 1.4rem;
+  background-color: #d9d4c7;
+  background-position: center;
+  background-size: cover;
+  box-shadow: 0 24px 65px rgba(49, 43, 30, 0.16);
+}
+
+.landing-photo-frame picture,
+.landing-photo-frame img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.landing-photo-frame img {
+  object-fit: cover;
+}
+
+.landing-photo-label {
+  position: absolute;
+  bottom: 1rem;
+  left: 1rem;
+  max-width: calc(100% - 2rem);
+  border-radius: 999px;
+  padding: 0.5rem 0.9rem;
+  color: #fffaf0;
+  background: rgba(21, 25, 20, 0.82);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.landing-photo figcaption {
+  min-height: 2.5rem;
+  padding: 0.75rem 0.1rem 0;
+  color: #62665d;
+  font-size: 0.72rem;
+  line-height: 1.5;
+}
+
+.landing-photo figcaption a {
+  text-underline-offset: 0.2rem;
+}
+
+.landing-scenes {
+  margin-top: 0.5rem;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+}
+
+.landing-scenes legend {
+  margin-bottom: 0.6rem;
+  padding: 0;
+  color: #62665d;
+  font-size: 0.76rem;
+  font-weight: 650;
+}
+
+.landing-scenes > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.landing-scenes button {
+  min-height: 2.75rem;
+  border: 1px solid rgba(29, 77, 60, 0.23);
+  padding: 0.55rem 0.75rem;
+  color: #1d4d3c;
+  background: rgba(255, 255, 255, 0.55);
+  box-shadow: none;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.landing-scenes button:hover {
+  background: #dce9e2;
+}
+
+.landing-scenes button[aria-pressed='true'] {
+  color: #fffaf0;
+  background: #1d4d3c;
+}
+
+.landing-how {
+  border-top: 1px solid rgba(37, 43, 35, 0.14);
+  padding: clamp(2rem, 5vw, 3.5rem) 0;
+}
+
+.landing-how h2,
+.landing-note h2,
+.legal-sections h2 {
+  margin: 0;
+  color: #20231f;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(1.75rem, 3vw, 2.5rem);
+  font-weight: 500;
+  letter-spacing: -0.035em;
+  line-height: 1.15;
+}
+
+.landing-how ol {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(1.5rem, 4vw, 3rem);
+  margin: 2.2rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.landing-step-number {
+  color: #9a4e20;
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+
+.landing-how h3 {
+  margin: 0.85rem 0 0.65rem;
+  font-size: 1.05rem;
+}
+
+.landing-how li p {
+  margin: 0;
+  color: #5d6058;
+  font-size: 0.94rem;
+  line-height: 1.65;
+}
+
+.landing-shell .landing-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2rem;
+}
+
+.landing-note h2 {
+  margin-bottom: 0.65rem;
+  font-size: clamp(1.5rem, 2.3vw, 2rem);
+}
+
+.landing-note .button-link {
+  flex-shrink: 0;
+}
+
+.landing-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-top: 1rem;
+}
+
+.landing-footer p {
+  margin: 0;
+}
+
+.landing-footer nav a {
+  font-size: 0.78rem;
+}
+
+.legal-main {
+  width: min(48rem, 100%);
+  margin: 0 auto;
+  padding: clamp(1rem, 3vw, 2.5rem) 0;
+}
+
+.legal-main .page-title {
+  max-width: 17ch;
+  line-height: 1.06;
+}
+
+.legal-updated {
+  margin-top: 1.1rem;
+  color: #62665d;
+  font-size: 0.8rem;
+}
+
+.legal-sections {
+  display: grid;
+  gap: 2rem;
+  margin-top: 2.75rem;
+}
+
+.legal-sections h2 {
+  font-size: 1.6rem;
+}
+
+.legal-sections p {
+  margin: 0.8rem 0 0;
+  color: #555950;
+  font-size: 0.97rem;
+  line-height: 1.75;
+}
+
+.legal-contact {
+  margin-top: 2.5rem;
+  padding: 1.4rem;
+  overflow-wrap: anywhere;
+}
+
+.legal-contact p {
+  margin: 0 0 0.75rem;
+  color: #555950;
+  line-height: 1.55;
+}
+
+.legal-contact a {
+  color: #1d4d3c;
+  font-size: 0.9rem;
+  font-weight: 750;
+  text-underline-offset: 0.25rem;
+}
+
+@media (max-width: 780px) {
+  .landing-shell .landing-main {
+    grid-template-columns: 1fr;
+    gap: 2rem;
+  }
+
+  .landing-shell .hero h1 {
+    max-width: 12ch;
+    font-size: clamp(3.25rem, 10vw, 5rem);
+  }
+
+  .landing-photo-frame {
+    max-height: 34rem;
+    aspect-ratio: 5 / 4;
+  }
+
+  .landing-how ol {
+    grid-template-columns: 1fr;
+    gap: 1.75rem;
+  }
+
+  .landing-how li {
+    max-width: 34rem;
+  }
+
+  .landing-shell .landing-note {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 1.25rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .landing-header {
+    align-items: center;
+  }
+
+  .landing-nav {
+    gap: 0.65rem;
+  }
+
+  .landing-nav > a {
+    max-width: 5rem;
+    font-size: 0.8rem;
+    line-height: 1.3;
+  }
+
+  .landing-header .brand {
+    gap: 0.45rem;
+    font-size: 0.85rem;
+  }
+
+  .landing-header .brand-mark {
+    width: 2.1rem;
+    height: 2.1rem;
+  }
+
+  .landing-scenes > div {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .landing-scenes button {
+    padding-inline: 0.4rem;
+    font-size: 0.7rem;
+  }
+
+  .landing-footer {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

@@ -1,19 +1,17 @@
+import { SpeedInsights } from '@vercel/speed-insights/react'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { SpeedInsights } from '@vercel/speed-insights/react'
 
-import { App } from './app/App'
+import { App, withoutSecrets } from './app/App'
+import { validateBrowserEnvironment } from './config/browser-env'
+import { initSentry } from './lib/sentry'
 import './styles.css'
 
-const root = document.getElementById('root')
+initSentry(validateBrowserEnvironment().value?.sentryDsn ?? null)
 
-if (!root) {
-  throw new Error('Application root element is missing')
-}
-
-createRoot(root).render(
+createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />
-    <SpeedInsights />
+    <SpeedInsights beforeSend={withoutSecrets} />
   </StrictMode>,
 )

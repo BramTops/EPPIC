@@ -1,5 +1,5 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 
 import { getBrowserSupabaseClient } from '../../lib/supabase'
 
@@ -11,20 +11,16 @@ type AuthContextValue = Readonly<{
 
 const AuthContext = createContext<AuthContextValue | null>(null)
 
-export function AuthProvider({ children }: Readonly<{ children: ReactNode }>) {
+export default function AuthProvider({ children }: Readonly<{ children: ReactNode }>) {
   const [session, setSession] = useState<Session | null>(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    const client = getBrowserSupabaseClient()
-    const {
-      data: { subscription },
-    } = client.auth.onAuthStateChange((_event, nextSession) => {
+    const { data } = getBrowserSupabaseClient().auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession)
       setLoading(false)
     })
-
-    return () => subscription.unsubscribe()
+    return () => data.subscription.unsubscribe()
   }, [])
 
   const value = useMemo<AuthContextValue>(
@@ -32,12 +28,12 @@ export function AuthProvider({ children }: Readonly<{ children: ReactNode }>) {
       loading,
       session,
       signOut: async () => {
-        await getBrowserSupabaseClient().auth.signOut()
+        const { error } = await getBrowserSupabaseClient().auth.signOut()
+        if (error) throw error
       },
     }),
     [loading, session],
   )
-
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 

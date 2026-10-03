@@ -1,87 +1,60 @@
 import { useEffect, useState, type FormEvent } from 'react'
 
-import { getBrowserEnvironment } from '../../config/browser-env'
+import { Link, navigate } from '../../app/router'
+import { LanguageSwitch, useI18n } from '../../i18n'
+import { api } from '../../lib/api'
 import { getBrowserSupabaseClient } from '../../lib/supabase'
 import { useAuth } from './AuthProvider'
 
-type SignInStep = 'email' | 'sent'
-
-export function SignInPage() {
+export default function SignInPage() {
+  const { t } = useI18n()
   const { session } = useAuth()
   const [email, setEmail] = useState('')
-  const [otp, setOtp] = useState('')
-  const [step, setStep] = useState<SignInStep>('email')
+  const [code, setCode] = useState('')
+  const [sent, setSent] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (session) window.location.replace('/host/events')
+    if (session) navigate('/host/events', true)
   }, [session])
 
   async function requestEmail(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setBusy(true)
-    setMessage(null)
-
-    const normalizedEmail = email.trim()
-    try {
-      await getBrowserSupabaseClient().auth.signInWithOtp({
-        email: normalizedEmail,
-        options: {
-          emailRedirectTo: `${getBrowserEnvironment().appOrigin}/auth/callback`,
-          shouldCreateUser: false,
-        },
-      })
-      setEmail(normalizedEmail)
-      setStep('sent')
-    } catch {
-      setStep('sent')
-    } finally {
-      setBusy(false)
-    }
+    setError(null)
+    // The API answers identically for eligible and ineligible addresses.
+    await api.account.signIn(email.trim()).catch(() => undefined)
+    setSent(true)
+    setBusy(false)
   }
 
   async function verifyCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setBusy(true)
-    setMessage(null)
-
-    try {
-      const { error } = await getBrowserSupabaseClient().auth.verifyOtp({
-        email,
-        token: otp.trim(),
-        type: 'email',
-      })
-
-      if (!error) {
-        window.location.replace('/host/events')
-        return
-      }
-    } catch {
-      // Use the same safe failure message for provider and network failures.
-    }
-
-    setMessage('This code is invalid or expired. Request a new email and try again.')
+    setError(null)
+    const { error: verifyError } = await getBrowserSupabaseClient()
+      .auth.verifyOtp({ email: email.trim(), token: code.trim(), type: 'email' })
+      .catch(() => ({ error: true }))
+    if (!verifyError) return navigate('/host/events', true)
+    setError(t('signIn.codeInvalid'))
     setBusy(false)
   }
 
   return (
     <main className="centered-page">
       <section className="panel auth-panel" aria-labelledby="sign-in-title">
-        <p className="eyebrow">Invite-only beta</p>
+        <p className="eyebrow">{t('signIn.eyebrow')}</p>
         <h1 id="sign-in-title" className="page-title">
-          Host sign-in
+          {t('signIn.title')}
         </h1>
-        <p className="lede compact">
-          Use the email address invited by the EPPIC owner. No password needed.
-        </p>
+        <p className="lede compact">{t('signIn.lede')}</p>
 
-        {step === 'email' ? (
+        {!sent ? (
           <form onSubmit={requestEmail} className="stack-form">
-            <label htmlFor="host-email">Email address</label>
+            <label htmlFor="host-email">{t('signIn.email')}</label>
             <input
               id="host-email"
-              name="email"
               type="email"
               autoComplete="email"
               required
@@ -89,53 +62,55 @@ export function SignInPage() {
               onChange={(event) => setEmail(event.target.value)}
             />
             <button type="submit" disabled={busy}>
-              {busy ? 'Sending…' : 'Email me a sign-in link'}
+              {busy ? t('signIn.sending') : t('signIn.send')}
             </button>
           </form>
         ) : (
           <div className="auth-sent">
             <p className="notice" role="status">
-              If this email is eligible, check your inbox. Use the link or enter the code below.
+              {t('signIn.sent')}
             </p>
             <form onSubmit={verifyCode} className="stack-form">
-              <label htmlFor="host-otp">One-time code</label>
+              <label htmlFor="host-otp">{t('signIn.code')}</label>
               <input
                 id="host-otp"
-                name="otp"
                 inputMode="numeric"
                 autoComplete="one-time-code"
-                pattern="[0-9]{6}"
-                maxLength={6}
+                pattern="[0-9]{6,8}"
+                maxLength={8}
                 required
-                value={otp}
-                onChange={(event) => setOtp(event.target.value)}
+                value={code}
+                onChange={(event) => setCode(event.target.value)}
               />
               <button type="submit" disabled={busy}>
-                {busy ? 'Checking…' : 'Sign in with code'}
+                {busy ? t('signIn.checking') : t('signIn.verify')}
               </button>
             </form>
             <button
               type="button"
               className="text-button"
               onClick={() => {
-                setStep('email')
-                setOtp('')
-                setMessage(null)
+                setSent(false)
+                setCode('')
+                setError(null)
               }}
             >
-              Use another email or request a new code
+              {t('signIn.again')}
             </button>
           </div>
         )}
 
-        {message ? (
+        {error ? (
           <p className="form-error" role="alert">
-            {message}
+            {error}
           </p>
         ) : null}
-        <a className="back-link" href="/">
-          Back to EPPIC
-        </a>
+        <div className="auth-footer">
+          <Link className="back-link" href="/">
+            {t('common.backHome')}
+          </Link>
+          <LanguageSwitch />
+        </div>
       </section>
     </main>
   )

@@ -1,57 +1,78 @@
 import { Analytics } from '@vercel/analytics/react'
-import { validateBrowserEnvironment, browserEnvironmentNames } from '../config/browser-env'
-import { AuthCallbackPage } from '../features/auth/AuthCallbackPage'
-import { AuthProvider } from '../features/auth/AuthProvider'
-import { SignInPage } from '../features/auth/SignInPage'
-import { EventEditorPage } from '../features/events/EventEditorPage'
-import { EventListPage } from '../features/events/EventListPage'
-import { HostGate } from '../features/events/HostGate'
-import { JoinPage } from '../features/join/JoinPage'
-import { PhotoListPage } from '../features/photos/PhotoListPage'
-import { ShowPage } from '../features/slideshow/ShowPage'
+import { lazy, Suspense, useEffect, type ComponentType, type LazyExoticComponent } from 'react'
 
-function SiteHeader() {
+import { browserEnvironmentNames, validateBrowserEnvironment } from '../config/browser-env'
+import { I18nProvider, useI18n } from '../i18n'
+import { Link, usePath } from './router'
+
+// Every page is its own chunk: a guest opening a join link on a slow phone
+// downloads only the join page, not the host dashboard or admin tools.
+type Page = LazyExoticComponent<ComponentType<{ id?: string }>>
+const page = (load: () => Promise<{ default: ComponentType<{ id?: string }> }>): Page => lazy(load)
+
+const Landing = page(() => import('../features/landing/LandingPage'))
+const Legal = page(() => import('../features/legal/LegalPage'))
+const SignIn = page(() => import('../features/auth/SignInPage'))
+const AuthCallback = page(() => import('../features/auth/AuthCallbackPage'))
+const EventList = page(() => import('../features/host/EventListPage'))
+const EventEditor = page(() => import('../features/host/EventEditorPage'))
+const Photos = page(() => import('../features/host/PhotosPage'))
+const Account = page(() => import('../features/host/AccountPage'))
+const Admin = page(() => import('../features/admin/AdminPage'))
+const Join = page(() => import('../features/join/JoinPage'))
+const Show = page(() => import('../features/show/ShowPage'))
+const AuthProvider = lazy(() => import('../features/auth/AuthProvider'))
+
+const ROUTES: readonly [RegExp, Page, boolean][] = [
+  [/^\/$/, Landing, false],
+  [/^\/(privacy|terms)$/, Legal, false],
+  [/^\/join$/, Join, false],
+  [/^\/show$/, Show, false],
+  [/^\/host\/sign-in$/, SignIn, true],
+  [/^\/auth\/callback$/, AuthCallback, true],
+  [/^\/host(?:\/events)?$/, EventList, true],
+  [/^\/host\/events\/new$/, EventEditor, true],
+  [/^\/host\/events\/([0-9a-f-]{36})$/, EventEditor, true],
+  [/^\/host\/events\/([0-9a-f-]{36})\/photos$/, Photos, true],
+  [/^\/host\/account$/, Account, true],
+  [/^\/admin$/, Admin, true],
+]
+
+function Loading() {
+  const { t } = useI18n()
+  return <p className="loading-copy centered-page">{t('common.loading')}</p>
+}
+
+function NotFound() {
+  const { t } = useI18n()
   return (
-    <header className="site-header">
-      <a className="brand" href="/" aria-label="EPPIC home">
-        <span className="brand-mark" aria-hidden="true">
-          E
-        </span>
-        <span>EPPIC</span>
-      </a>
-      <nav aria-label="Main navigation">
-        <a href="/host/sign-in">Host sign-in</a>
-      </nav>
-    </header>
+    <main className="centered-page">
+      <section className="panel auth-panel">
+        <p className="eyebrow">{t('notFound.eyebrow')}</p>
+        <h1 className="page-title">{t('notFound.title')}</h1>
+        <Link className="button-link" href="/">
+          {t('common.home')}
+        </Link>
+      </section>
+    </main>
   )
 }
 
-function LandingPage() {
-  return (
-    <div className="app-shell">
-      <SiteHeader />
-      <main className="landing-main">
-        <section className="hero">
-          <p className="eyebrow">Shared moments, one screen</p>
-          <h1>Photos from everyone. Together, while it happens.</h1>
-          <p className="lede">
-            EPPIC lets party guests add photos to a private shared slideshow while the event is
-            happening.
-          </p>
-          <div className="hero-actions">
-            <a className="button-link" href="/host/sign-in">
-              Host sign-in
-            </a>
-          </div>
-        </section>
-        <aside className="panel landing-note">
-          <p className="status-label">Joining an event?</p>
-          <p>Guests participate through a private link supplied by the host.</p>
-        </aside>
-      </main>
-      <footer>Invite-only lean beta</footer>
-    </div>
+function Router() {
+  const path = usePath()
+  useEffect(() => {
+    const robots = document.querySelector<HTMLMetaElement>('meta[name="robots"]') ?? document.createElement('meta')
+    robots.name = 'robots'
+    robots.content = /^\/(join|show|host|admin|auth)(\/|$)/.test(path) ? 'noindex, nofollow, noarchive' : 'index, follow'
+    if (!robots.isConnected) document.head.append(robots)
+  }, [path])
+  const route = ROUTES.map(([pattern, Component, auth]) => ({ match: pattern.exec(path), Component, auth })).find(
+    (candidate) => candidate.match,
   )
+  if (!route) return <NotFound />
+
+  const content = <route.Component key={path} id={route.match?.[1]} />
+  return <Suspense fallback={<Loading />}>{route.auth ? <AuthProvider>{content}</AuthProvider> : content}</Suspense>
 }
 
 function ConfigurationPage({ issues }: Readonly<{ issues: readonly string[] }>) {
@@ -59,10 +80,9 @@ function ConfigurationPage({ issues }: Readonly<{ issues: readonly string[] }>) 
     <main className="centered-page">
       <section className="panel auth-panel">
         <p className="eyebrow">Configuration needed</p>
-        <h1 className="page-title">Set local browser values</h1>
+        <h1 className="page-title">Set browser values</h1>
         <p className="lede compact">
-          Copy <code>.env.example</code> to <code>.env.local</code> and configure{' '}
-          {browserEnvironmentNames.join(', ')}.
+          Copy <code>.env.example</code> to <code>.env.local</code> and configure {browserEnvironmentNames.join(', ')}.
         </p>
         <ul className="issue-list">
           {issues.map((issue) => (
@@ -74,73 +94,20 @@ function ConfigurationPage({ issues }: Readonly<{ issues: readonly string[] }>) 
   )
 }
 
-function HostRoute({ children }: Readonly<{ children: ReactNode }>) {
-  return <HostGate>{children}</HostGate>
-}
-
-function AppRouter() {
-  const pathname = window.location.pathname.replace(/\/$/, '') || '/'
-
-  if (pathname === '/') return <LandingPage />
-  if (pathname === '/join') return <JoinPage />
-  if (pathname === '/show') return <ShowPage />
-  if (pathname === '/host/sign-in') return <SignInPage />
-  if (pathname === '/auth/callback') return <AuthCallbackPage />
-  if (pathname === '/host' || pathname === '/host/events') {
-    return (
-      <HostRoute>
-        <EventListPage />
-      </HostRoute>
-    )
-  }
-  if (pathname === '/host/events/new') {
-    return (
-      <HostRoute>
-        <EventEditorPage />
-      </HostRoute>
-    )
-  }
-
-  const photoMatch = pathname.match(/^\/host\/events\/([0-9a-f-]+)\/photos$/i)
-  if (photoMatch?.[1]) {
-    return (
-      <HostRoute>
-        <PhotoListPage eventId={photoMatch[1]} />
-      </HostRoute>
-    )
-  }
-
-  const eventMatch = pathname.match(/^\/host\/events\/([0-9a-f-]+)$/i)
-  if (eventMatch?.[1]) {
-    return (
-      <HostRoute>
-        <EventEditorPage eventId={eventMatch[1]} />
-      </HostRoute>
-    )
-  }
-
-  return (
-    <main className="centered-page">
-      <section className="panel auth-panel">
-        <p className="eyebrow">Not found</p>
-        <h1 className="page-title">This page does not exist</h1>
-        <a className="button-link" href="/">
-          Return home
-        </a>
-      </section>
-    </main>
-  )
-}
+// Capability tokens live in URL fragments and export tickets in queries;
+// analytics only ever sees the bare path.
+const withoutSecrets = <T extends { url: string }>(event: T): T => ({ ...event, url: event.url.replace(/[?#].*$/, '') })
 
 export function App() {
   const environment = validateBrowserEnvironment()
   if (!environment.value) return <ConfigurationPage issues={environment.issues} />
 
   return (
-    <AuthProvider>
-      <AppRouter />
-      <Analytics />
-    </AuthProvider>
+    <I18nProvider>
+      <Router />
+      <Analytics beforeSend={withoutSecrets} />
+    </I18nProvider>
   )
 }
-import type { ReactNode } from 'react'
+
+export { withoutSecrets }
