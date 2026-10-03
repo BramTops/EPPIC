@@ -153,6 +153,7 @@ docs/
   implementation-plan.md
   implementation-roadmap.md
   future-implementation-reference.md
+  production-runbook.md
 vercel.json              # function settings and SPA fallback
 ```
 
@@ -163,8 +164,8 @@ Exact filenames may change. Preserve feature ownership and keep browser-only cod
 Start with:
 
 - local Vite application;
-- current cloud/online Supabase project treated as private development environment (where things are allowed to break and/or go missing) until a production-ready environment is established;
-- consideration of local Supabase (Docker/Podman) deferred until after achieving a production-ready environment (at which point separate dev environments will be decided);
+- current online Supabase project as the development environment (where things are allowed to break and/or go missing); no local Supabase stack or Docker;
+- how production relates to this project (promote it, or add a separate production project) is decided when the production environment is established;
 - one Vercel production project;
 - Vercel Node Functions placed in Frankfurt (`fra1`) near Supabase;
 - preview deployments without production server secrets unless deliberately enabled for a test.
@@ -737,7 +738,7 @@ Run one ordinary Chrome desktop path and the actual phones expected at the event
 
 The prototype is ready for a first owner-attended event when:
 
-- database migrations apply cleanly to a fresh local stack;
+- every repository migration is applied to the online Supabase project, with no pending or unknown migrations (`npm run supabase:migrations`);
 - production build and type checks pass;
 - the complete loop above works in production;
 - negative authorization checks pass;
@@ -757,7 +758,7 @@ Deliver:
 - Supabase browser and server clients;
 - explicit root Vercel API route files and shared server modules;
 - `vercel.json` with `fra1` Function placement and SPA fallback that preserves `/api/*`;
-- cloud Supabase dev environment migration workflow (local Docker/Podman deferred until post-production);
+- migration workflow against the online Supabase development project;
 - Data API grants/RLS convention for server-only application tables;
 - private Storage bucket configuration;
 - production deployment smoke page.
@@ -775,7 +776,7 @@ Deliver:
 - draft/live/ended transitions;
 - independent join/show link generation and display.
 
-Exit when one local or owner/team test host can create and operate an event and another user cannot access it. External host email delivery waits for M5 custom SMTP.
+Exit when one owner/team test host can create and operate an event and another user cannot access it. External host email delivery waits for M5 custom SMTP.
 
 ### M3 — Browser upload vertical slice
 
@@ -833,29 +834,27 @@ The lean beta still needs a repeatable path from code to the event. Keep that pa
 
 ### 17.1 Local development
 
-Use the same application and API handlers locally that deploy to Vercel, connecting directly to the current cloud/online Supabase project acting as our private development environment (where things are allowed to break and/or go missing). Installing/using local Supabase (Docker/Podman) is deferred until after achieving a production-ready environment. Once promoted to production, a separate development environment setup will be determined.
+Use the same application and API handlers locally that deploy to Vercel, connecting directly to the online Supabase project that acts as the development environment (where things are allowed to break and/or go missing). There is no local Supabase stack; Docker was tried and dropped. See `supabase/README.md` for the exact commands.
 
 Minimum local loop:
 
 1. Install pinned dependencies from the committed lockfile.
-2. Connect to the cloud dev Supabase environment.
-3. Apply/verify migrations against the cloud dev instance.
-4. Start Vite and the local API adapter.
+2. Point `.env.local` at the online development project and confirm the project is not paused.
+3. Compare and apply migrations against the online project (`npm run supabase:migrations`, `npm run supabase:push:dry-run`, `npm run supabase:push`).
+4. Start Vite and the local API adapter (`npm run dev`).
 5. Use one synthetic host and event for development.
 6. Upload disposable, non-sensitive fixture photos.
-7. Run type check, lint, focused checks, and production build before deployment.
-
-Do not require local Docker/Podman for the initial development phase. The current cloud instance acts as the sandbox environment until production promotion.
+7. Run `npm run verify` (type check, lint, focused checks, and production build) before deployment.
 
 ### 17.2 Migration workflow
 
-Before the first schema edit, confirm whether the repository uses declarative schema files or imperative migrations. Follow the selected Supabase workflow consistently.
+The repository uses imperative, hand-reviewed migrations in `supabase/migrations/`.
 
 Every migration should be narrow and reviewable. It includes the table change, constraints, indexes, RLS setting, and grants that belong together. Do not make schema changes only through the production dashboard. Dashboard configuration that cannot live in migrations—Auth URLs, SMTP, bucket settings, and secrets—belongs in a short setup checklist.
 
 For each migration:
 
-- apply it to a fresh local database;
+- review `npm run supabase:push:dry-run`, then apply it to the online development project;
 - inspect the resulting schema and grants;
 - exercise the changed API flow;
 - verify no `anon` or `authenticated` application-table access was accidentally introduced;
@@ -883,7 +882,7 @@ Application rollback means redeploying the last known good Vercel version. Datab
 
 For the initial owner-attended tests, stop the event if a release breaks the core flow. Preserve the affected rows/objects, capture safe error details, restore the prior application version if compatible, and repair between events. The product does not promise uninterrupted service during this phase.
 
-Before any migration that removes or rewrites data, export or inspect the exact affected beta records and obtain an explicit decision. Routine additive migrations need no heavy backup system beyond provider facilities and disposable local verification.
+Before any migration that removes or rewrites data, export or inspect the exact affected beta records and obtain an explicit decision. Routine additive migrations need no heavy backup system beyond provider facilities and verification on the development project.
 
 ### 17.5 Production smoke test
 

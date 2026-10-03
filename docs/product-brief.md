@@ -12,7 +12,9 @@
 
 ## Status
 
-- Phase: product discovery
+- Phase: lean beta implementation; discovery is complete. Current progress lives in
+  `docs/implementation-roadmap.md` ("Current status"). The rest of this section is
+  the original discovery record.
 - Product name: EPPIC (working name)
 - Project type: for-fun web application
 - Initial release: invite-only beta
@@ -51,13 +53,12 @@
 - Initial releases use one Supabase project and one Vercel production deployment.
   The owner will test changes manually between events with close friends; a separate
   managed development environment is not justified at initial beta volume.
-- When repeatable local testing becomes useful, use Vite locally with the Supabase
-  CLI and Docker Desktop. The local stack provides Postgres, Auth, Storage,
-  Realtime, Studio, and captured test email; the image worker runs locally from the
-  same Node.js handler used by Vercel.
-- Local testing does not fully verify Vercel runtime limits, Resend delivery, or DNS.
+- Local development runs Vite and the API handlers locally against the online
+  Supabase project, which serves as the development environment. A local Supabase
+  stack (Docker) was tried and dropped.
+- Local development does not fully verify Vercel runtime limits, Resend delivery, or DNS.
   Keep a small production smoke test before releasing a change.
-- Keep database migrations and non-secret local configuration in the repository from
+- Keep database migrations and non-secret Supabase configuration in the repository from
   the beginning. This keeps a later separate cloud development environment routine
   rather than a data/configuration migration project.
 

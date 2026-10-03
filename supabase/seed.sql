@@ -1,2 +1,0 @@
--- M2 intentionally seeds no events or synthetic Auth users.
--- Create invited local hosts through Studio so Auth remains the source of identity.

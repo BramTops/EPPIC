@@ -10,19 +10,39 @@ The detailed product brief is discovery context, not a checklist for this releas
 
 | Phase | Build | Exit condition |
 | --- | --- | --- |
-| 1. Foundation | Vite app, explicit Vercel API routes, SPA fallback, local migrations, Auth clients, private Storage, production deployment. | Browser and server communicate without exposing secrets; direct share links resolve. |
+| 1. Foundation | Vite app, explicit Vercel API routes, SPA fallback, repository migrations, Auth clients, private Storage, production deployment. | Browser and server communicate without exposing secrets; direct share links resolve. |
 | 2. Host and event | Manual host invite, passwordless sign-in, event create/edit, manual lifecycle, join/show tokens. | One host can create and operate an event; another user cannot. |
 | 3. Upload slice | Join route, one canvas resize/WebP path, photo reservation, signed direct upload, finalize, host photo list. | A target phone uploads a supported photo and the host sees it. |
 | 4. Shared experience | Automatic/manual moderation, approve/reject/delete, polling slideshow, waiting/live/ended states. | Accepted photos appear; hidden photos stay hidden. |
 | 5. Beta preparation | SMTP, domain, privacy/limitation copy, authorization review, logs, cleanup instructions, production smoke. | Lean plan release gate passes. |
 | 6. Closed tests | Owner test, small multi-device test, real close-friends event. | Evidence identifies what deserves the next iteration. |
 
+## Current status
+
+Updated 2026-09-27.
+
+| Phase | Status |
+| --- | --- |
+| 1–4 | Done. |
+| 5 | Code done: privacy/limitation copy, log sanitization, authorization review, cleanup runbook (`docs/production-runbook.md`), and `npm run verify:production-config`. |
+| 6 | Not started. |
+
+Open before the Phase 5 release gate passes:
+
+- Restore the online Supabase project if paused and confirm all migrations are applied.
+- Configure Resend custom SMTP and verify the sender domain.
+- Connect `eppic.webnetics.nl` in Vercel.
+- Set production Auth Site URL and exact `/auth/callback` redirects; keep public sign-up disabled.
+- Decide whether production uses the current online project or a separate one.
+- Run `npm run verify:production-config` against production-scoped values.
+- Run the production checklist in `docs/production-runbook.md` on the target phones.
+
 ## Phase 1 — Foundation
 
 - Scaffold React, TypeScript, and Vite.
 - Add explicit root `api/*.ts` Vercel Functions backed by one shared server authorization/data layer.
 - Configure browser-safe and server-only environment variables.
-- Establish Supabase CLI migrations targeting current cloud dev environment (local Docker/Podman deferred until post-production).
+- Establish Supabase CLI migrations targeting the online Supabase development project (no local Supabase stack).
 - Create one private `event-photos` bucket with WebP type and size limits.
 - Define the server-only table convention: exposed schema for the server `supabase-js` client, server-role grants, RLS enabled, and no `anon`/`authenticated` privileges or policies. Apply it with each table migration in Phases 2–3.
 - Add `vercel.json`: place Node Functions in `fra1`, preserve `/api/*`, and fall back non-API paths to `index.html` for Vite SPA deep links.
@@ -41,7 +61,7 @@ Do not add Queues, Cron, Realtime, Sentry, an image worker, an admin application
 - Display copyable join and show links to the owner.
 - Centralize Auth verification and ownership checks in the API.
 
-Use local Mailpit or an owner/team account in this phase; external host delivery waits for Phase 5 custom SMTP. Use manual event state changes. Scheduling, timezones, co-hosts, token rotation history, and invitation management wait for evidence.
+Use an owner/team account in this phase; external host delivery waits for Phase 5 custom SMTP. Use manual event state changes. Scheduling, timezones, co-hosts, token rotation history, and invitation management wait for evidence.
 
 ## Phase 3 — Upload vertical slice
 

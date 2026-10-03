@@ -1,36 +1,48 @@
-# Supabase local foundation
+# Supabase
 
-This project uses imperative, hand-reviewed migrations.
+This project uses imperative, hand-reviewed migrations. The linked online
+Supabase project (`EPPIC`, Central EU) is the development environment: things
+may break or go missing there. There is no local Supabase stack; Docker is not
+used.
 
-## Local workflow
+## Development workflow
 
-1. Start Docker Desktop.
-2. Run `npm run supabase:start`.
-3. Run `npm run supabase:reset` to recreate the local database from migrations.
-4. Run `npm run supabase:migrations` to inspect applied local migrations.
-5. Run `npm run supabase:stop` when finished.
+1. Link once with `supabase link --project-ref <project-ref>` (stored in the
+   ignored `supabase/.temp/`).
+2. Run `npm run supabase:migrations` to compare repository migrations with the
+   online project.
+3. Run `npm run supabase:push:dry-run`, review the pending migrations, then run
+   `npm run supabase:push`.
+4. Point `.env.local` at the same project (see `.env.example`) and run
+   `npm run dev`.
 
-The local `event-photos` bucket is declared in `config.toml`. It is private,
-accepts only `image/webp`, and limits each object to 5 MiB. Realtime and local
-analytics are disabled because they are outside the lean beta.
+Free-plan projects pause after inactivity. Restore a paused project from the
+Supabase dashboard before running CLI or application requests.
+
+`config.toml` declares the intended Auth and Storage settings for the online
+project. `supabase config push` shows a diff and asks for confirmation; review
+it so it does not overwrite dashboard-only values such as Auth URLs or SMTP.
+The `event-photos` bucket is private, accepts only `image/webp`, and limits
+each object to 5 MiB. Realtime is disabled because it is outside the lean beta.
 
 ## M2 host access
 
 Public email sign-up is disabled in `config.toml`. Hosts must exist in Supabase
 Auth before the browser passwordless flow will send a magic link or one-time
 code. The application also calls `signInWithOtp` with `shouldCreateUser: false`
-so this boundary is enforced by both local Auth configuration and the client.
+so this boundary is enforced by both the Auth configuration and the client.
 
-For local development, start Supabase, open Studio at `http://127.0.0.1:54323`,
-and invite or create the test host under Authentication. Mail is captured by
-Mailpit at `http://127.0.0.1:54324`; the M2 magic-link template includes both a
-clickable link and a six-digit code. Keep a second local Auth user available for
-the wrong-owner authorization check.
+Invite or create the test host under Authentication in the Supabase dashboard.
+Until custom SMTP is configured, the built-in email service only delivers to
+project team members and is heavily rate limited. The magic-link template
+includes both a clickable link and a six-digit code. Keep a second Auth user
+available for the wrong-owner authorization check.
 
-For a managed project, disable public email sign-up, allow the exact production
-and preview `/auth/callback` redirects needed for the test, and invite beta hosts
-manually in the Supabase dashboard. Do not send invitations to external hosts
-until M5 configures and verifies Resend custom SMTP.
+Disable public email sign-up, allow only the exact `/auth/callback` redirects
+needed (`http://localhost:5173/auth/callback` for development, plus production
+and deliberately used preview URLs), and invite beta hosts manually in the
+Supabase dashboard. Do not send invitations to external hosts until M5
+configures and verifies Resend custom SMTP.
 
 ## Server-only table convention
 
@@ -52,9 +64,10 @@ to `public.events`; M3 applies it to `public.photos`. Neither table has browser
 policies. Photo rows keep reservation metadata nullable until finalize, then
 database constraints require bounded dimensions and byte size.
 
-## Managed project setup
+## Online project setup
 
-Do not link, push, or deploy from this repository without explicit approval.
-For a managed project, create the same private `event-photos` bucket in Storage
-with a 5 MiB limit and only `image/webp`, then configure browser publishable and
-server secret keys in their proper Vercel environment scopes.
+Do not push migrations, push configuration, or deploy without explicit
+approval. For a new online project, create the same private `event-photos`
+bucket in Storage with a 5 MiB limit and only `image/webp`, then configure
+browser publishable and server secret keys in their proper Vercel environment
+scopes.
