@@ -5,14 +5,14 @@
   "outputDirectory": "dist",
   "regions": ["fra1"],
   "functions": {
-    "api/*.ts": {
-      "regions": ["fra1"]
-    },
     "api/export.ts": {
       "maxDuration": 60
     },
     "api/cron.ts": {
       "maxDuration": 60
+    },
+    "api/*.ts": {
+      "regions": ["fra1"]
     }
   },
   "crons": [{ "path": "/api/cron", "schedule": "0 3 * * *" }],
