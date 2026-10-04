@@ -17,9 +17,18 @@ Review migrations with `npm run supabase:push:dry-run` before applying them.
 ## Operations
 
 - Review `supabase config push`: public sign-up off, callback URLs, private 10 MiB
-  WebP bucket and bilingual magic-link template. Configure Resend SMTP and verify
-  the sender domain in Supabase/Resend; test both the email link and sign-in code.
+  WebP bucket and bilingual magic-link template. Supabase Auth uses Resend SMTP
+  (`smtp.resend.com:465`, user `resend`, API key as password). Host invitations use
+  the Resend API through server-only `RESEND_API_KEY` and `RESEND_FROM_EMAIL`.
+  Production sends as `EPPIC <no-reply@eppic.webnetics.nl>`; test both the email link and sign-in code.
   The browser accepts six to eight digits; the linked project currently sends eight.
+- Keep the Resend key outside this repository, including ignored environment files.
+  Production stores it as a Vercel Secret and Supabase SMTP password. The local
+  backup is Windows DPAPI-encrypted under `%LOCALAPPDATA%/EPPIC/secrets/`, with
+  access limited to the current user and SYSTEM. Inject it into a local API
+  process only when testing mail; never use a `VITE_*` variable for this key.
+  Invitations grant access before sending. A delivery failure allows a retry;
+  Resend deduplicates the invitation for 24 hours using its email and creation time.
 - Configure matching Supabase browser/server URLs, publishable/server keys and
   `VITE_APP_ORIGIN` for each Vercel scope. Set `ADMIN_EMAILS` and a random `CRON_SECRET`.
   Optional Sentry DSNs enable error monitoring with private request data scrubbed.

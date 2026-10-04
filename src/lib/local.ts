@@ -51,3 +51,14 @@ export function guestId(joinToken: string): string {
 
 export const storedLanguage = () => readStored('eppic.lang')
 export const storeLanguage = (lang: string) => writeStored('eppic.lang', lang)
+
+/** Only a manual choice that differs from the OS setting is stored; see `ui/theme.tsx`. */
+export const storedTheme = () => readStored('eppic.theme')
+export function storeTheme(theme: string | null): void {
+  try {
+    if (theme) localStorage.setItem('eppic.theme', theme)
+    else localStorage.removeItem('eppic.theme')
+  } catch {
+    // Private mode or full storage: the choice lasts for this page only.
+  }
+}

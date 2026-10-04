@@ -1,16 +1,39 @@
-import type { AdminEvent, AdminHost, AdminInvitation, AdminStats } from '../shared/types.js'
+import type { AdminDay, AdminEvent, AdminHost, AdminInvitation, AdminRange, AdminStats } from '../shared/types.js'
 import { allRows, db, must } from './db.js'
-import { notFound } from './http.js'
+import { env } from './env.js'
+import { invalid, notFound } from './http.js'
 import { purgeEvent } from './maintenance.js'
 
 const iso = (value: string | null | undefined) => (value ? new Date(value).toISOString() : null)
 // A ban blocks sign-in and token refresh; the API also checks the profile.
 const BAN_FOREVER = '876000h'
 
-export async function stats(months: 1 | 3 | 6): Promise<AdminStats> {
-  const since = new Date()
-  since.setMonth(since.getMonth() - months)
-  return must(await db().rpc('admin_stats', { p_since: since.toISOString() })) as AdminStats
+function since(months: AdminRange): string {
+  const start = new Date()
+  start.setMonth(start.getMonth() - months)
+  return start.toISOString()
+}
+
+export async function stats(months: AdminRange): Promise<AdminStats> {
+  const result = must(await db().rpc('admin_stats', { p_since: since(months) })) as Omit<AdminStats, 'storageQuotaBytes'>
+  return { ...result, storageQuotaBytes: env().storageQuotaBytes }
+}
+
+/** Photo activity per UTC day over the same period and source as stats(). */
+export async function daily(months: AdminRange): Promise<AdminDay[]> {
+  return must(await db().rpc('admin_daily', { p_since: since(months) })) as AdminDay[]
+}
+
+/** Number of events each given account owns. */
+async function ownedEventCounts(userIds: readonly string[]): Promise<Map<string, number>> {
+  const counts = new Map<string, number>()
+  if (userIds.length === 0) return counts
+  const rows = await allRows((after, limit) => {
+    const query = db().from('events').select('id, owner_id').in('owner_id', userIds).order('id').limit(limit)
+    return after ? query.gt('id', after) : query
+  }) as { id: string; owner_id: string }[]
+  for (const row of rows) counts.set(row.owner_id, (counts.get(row.owner_id) ?? 0) + 1)
+  return counts
 }
 
 export async function hosts(search: string): Promise<AdminHost[]> {
@@ -20,13 +43,16 @@ export async function hosts(search: string): Promise<AdminHost[]> {
     .order('created_at', { ascending: false })
     .limit(100)
   if (search) query = query.ilike('email', `%${search.replace(/[%_\\]/g, '\\$&')}%`)
-  return (must(await query) as Record<string, string | null>[]).map((row) => ({
+  const rows = must(await query) as Record<string, string | null>[]
+  const eventCounts = await ownedEventCounts(rows.map((row) => row.user_id!))
+  return rows.map((row) => ({
     userId: row.user_id!,
     email: row.email!,
     createdAt: iso(row.created_at)!,
     lastSeenAt: iso(row.last_seen_at)!,
     suspendedAt: iso(row.suspended_at),
     deletedAt: iso(row.deleted_at),
+    eventCount: eventCounts.get(row.user_id!) ?? 0,
   }))
 }
 
@@ -92,6 +118,12 @@ export async function events(): Promise<AdminEvent[]> {
 }
 
 export async function setSuspended(userId: string, suspended: boolean): Promise<void> {
+  const profile = must(
+    await db().from('profiles').select('email').eq('user_id', userId).maybeSingle(),
+  ) as { email: string } | null
+  if (!profile) throw notFound('Host not found.')
+  if (env().adminEmails.has(profile.email)) throw invalid('Administrators cannot be suspended.')
+
   const updated = must(
     await db()
       .from('profiles')
@@ -116,6 +148,7 @@ export async function deleteAccount(userId: string): Promise<void> {
     email: string
   } | null
   if (!profile) throw notFound('Host not found.')
+  if (env().adminEmails.has(profile.email)) throw invalid('Administrators cannot be deleted.')
 
   // Block access before the potentially slow Storage purge. Event insertion
   // locks this same profile row, so the following owned-event snapshot is complete.

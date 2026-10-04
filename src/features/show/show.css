@@ -1,0 +1,311 @@
+/* Live slideshow: always dark, full-bleed, sized in viewport units for any screen. */
+
+.show {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  isolation: isolate;
+  color: #fff;
+  background: #07080d;
+  user-select: none;
+}
+
+.show[data-idle='true'],
+.show[data-idle='true'] * {
+  cursor: none;
+}
+
+/* ---------- Slides (crossfading layers) ---------- */
+.show-slide {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 1.4s var(--ease);
+}
+
+.show-slide.is-front {
+  opacity: 1;
+}
+
+/* Blurred, saturated copy of the photo fills the screen around a contained photo. */
+.show-backdrop {
+  position: absolute;
+  inset: -10%;
+  width: 120%;
+  max-width: none;
+  height: 120%;
+  object-fit: cover;
+  filter: blur(50px) saturate(1.5) brightness(0.55);
+}
+
+.show-photo {
+  position: absolute;
+  max-width: none;
+}
+
+.show-photo--cover {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  animation: show-drift-0 var(--drift, 11s) cubic-bezier(0.33, 0, 0.67, 1) both;
+}
+
+.show-photo--drift1 {
+  animation-name: show-drift-1;
+}
+
+/* Gentle Ken Burns, alternating direction per slide. */
+@keyframes show-drift-0 {
+  from { transform: scale(1.02); }
+  to { transform: scale(1.1) translate(-1.5%, -1%); }
+}
+
+@keyframes show-drift-1 {
+  from { transform: scale(1.1) translate(1.5%, 1%); }
+  to { transform: scale(1.02); }
+}
+
+.show-photo--contain {
+  top: 50%;
+  left: 50%;
+  width: min(92vw, calc(90vh * var(--ratio)));
+  width: min(92vw, calc(90dvh * var(--ratio)));
+  height: auto;
+  aspect-ratio: var(--ratio);
+  object-fit: cover;
+  border-radius: clamp(12px, 1.3vw, 26px);
+  translate: -50% -50%;
+  box-shadow: 0 40px 90px -20px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  animation: show-settle 2.4s var(--ease) both;
+}
+
+@keyframes show-settle {
+  from { scale: 1.035; }
+}
+
+.show-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 80% 70% at 50% 45%, transparent 55%, rgba(0, 0, 0, 0.55)),
+    linear-gradient(180deg, rgba(0, 0, 0, 0.5), transparent 26%, transparent 68%, rgba(0, 0, 0, 0.55));
+}
+
+/* ---------- Title & subtitle (host-chosen .show-text styles/effects) ---------- */
+.show-heading {
+  position: absolute;
+  top: max(5vh, env(safe-area-inset-top));
+  left: max(4vw, env(safe-area-inset-left));
+  max-width: min(48vw, 70rem);
+  display: grid;
+  gap: 0.7vw;
+  pointer-events: none;
+  animation: rise 0.9s var(--ease) both;
+  transition: max-width 0.8s var(--ease);
+}
+
+/* Next to a contained (portrait) photo, keep the text in the side space. */
+.show[data-fit='contain'] .show-heading {
+  max-width: 26vw;
+}
+
+.show-heading .show-text {
+  font-size: clamp(1.9rem, 4.2vw, 6.5rem);
+  line-height: 1.02;
+  overflow-wrap: break-word;
+}
+
+.show-heading .show-text--sub {
+  font-size: clamp(1rem, 1.6vw, 2.6rem);
+  line-height: 1.25;
+  opacity: 0.9;
+}
+
+/* ---------- Invite ---------- */
+.show-invite {
+  position: absolute;
+  right: max(3vw, env(safe-area-inset-right));
+  bottom: max(4.5vh, env(safe-area-inset-bottom));
+  max-width: min(44vw, 52rem);
+  padding: clamp(10px, 1vw, 22px) clamp(14px, 1.6vw, 34px) clamp(10px, 1vw, 22px) clamp(10px, 1vw, 22px);
+  border-radius: clamp(18px, 1.8vw, 38px);
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 1.4vw, 30px);
+  background: rgba(20, 22, 34, 0.52);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(24px) saturate(1.6);
+  -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  box-shadow: 0 30px 60px -20px rgba(0, 0, 0, 0.6);
+  animation: rise 0.9s var(--ease) 0.15s both;
+}
+
+.show-invite--url {
+  padding-left: clamp(14px, 1.6vw, 34px);
+}
+
+.show-qr {
+  flex: none;
+  width: clamp(96px, 8.4vw, 220px);
+  aspect-ratio: 1;
+  padding: clamp(6px, 0.55vw, 12px);
+  border-radius: clamp(10px, 1.1vw, 22px);
+  background: #fff;
+}
+
+.show-qr .qr-code,
+.show-qr svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.show-invite-text {
+  min-width: 0;
+}
+
+.show-invite b {
+  display: block;
+  font-size: clamp(1rem, 1.5vw, 2.4rem);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+.show-invite-hint {
+  display: block;
+  margin-top: 0.3vw;
+  color: rgba(255, 255, 255, 0.74);
+  font-size: clamp(0.78rem, 1.05vw, 1.6rem);
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.show-invite-url {
+  display: inline-block;
+  max-width: 100%;
+  margin-top: 0.8vw;
+  padding: 0.35em 0.85em;
+  border-radius: 99px;
+  font-size: clamp(0.78rem, 0.95vw, 1.4rem);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+/* Without a QR code the address is the call to action. */
+.show-invite--url .show-invite-url {
+  font-size: clamp(1rem, 1.45vw, 2.2rem);
+}
+
+/* ---------- Per-slide progress ---------- */
+.show-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  pointer-events: none;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.show-progress span {
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  background: var(--grad-brand);
+  box-shadow: 0 0 14px rgba(197, 71, 201, 0.8);
+  animation: show-progress 8s linear both;
+}
+
+@keyframes show-progress {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+/* ---------- Messages (opening, waiting, starts at, thanks, unavailable) ---------- */
+.show-glow {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 70vmin;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  translate: -50% -50%;
+  pointer-events: none;
+  background: conic-gradient(from 0deg, var(--coral-2), #c547c9, var(--violet-2), var(--cyan-2), var(--coral-2));
+  filter: blur(90px);
+  opacity: 0.42;
+  animation: show-spin 22s linear infinite;
+}
+
+@keyframes show-spin {
+  to { rotate: 1turn; }
+}
+
+.show-message {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: min(44rem, 86vw);
+  padding: clamp(28px, 3.2vw, 64px);
+  border-radius: clamp(24px, 2.2vw, 44px);
+  translate: -50% -50%;
+  display: grid;
+  justify-items: center;
+  gap: clamp(16px, 1.6vw, 30px);
+  text-align: center;
+  background: rgba(20, 22, 34, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(24px) saturate(1.5);
+  -webkit-backdrop-filter: blur(24px) saturate(1.5);
+  box-shadow: 0 40px 80px -30px rgba(0, 0, 0, 0.7);
+  animation: rise 0.9s var(--ease) both;
+}
+
+.show-message .brand {
+  font-size: clamp(1rem, 1.1vw, 1.6rem);
+}
+
+.show-message-text {
+  font-size: clamp(1.5rem, 2.8vw, 4rem);
+  font-weight: 300;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+.show-message-text strong {
+  font-weight: 800;
+}
+
+/* ---------- Offline ---------- */
+.show-offline {
+  position: absolute;
+  top: max(3vh, env(safe-area-inset-top));
+  right: max(3vw, env(safe-area-inset-right));
+  height: 34px;
+  padding: 0 14px;
+  font-size: 0.8rem;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  animation: rise 0.5s var(--ease) both;
+}
+
+.show-offline .icon {
+  color: var(--amber);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .show-photo--cover,
+  .show-photo--contain,
+  .show-glow {
+    animation: none;
+  }
+
+  .show-progress {
+    display: none;
+  }
+}

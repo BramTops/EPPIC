@@ -1,13 +1,26 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta
       name="description"
       content="EPPIC creates a shared party-photo experience for trusted groups."
     />
+    <meta name="theme-color" content="#1c202c" />
     <title>EPPIC</title>
+    <script>
+      // Apply the theme before first paint to avoid a light/dark flash. Keep in sync with src/ui/theme.tsx.
+      ;(function () {
+        var theme = null
+        try {
+          theme = localStorage.getItem('eppic.theme')
+        } catch (error) {}
+        if (theme !== 'light' && theme !== 'dark') theme = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+        if (/^\/show(\/|$)/.test(location.pathname)) theme = 'dark'
+        document.documentElement.dataset.theme = theme
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

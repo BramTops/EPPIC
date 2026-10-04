@@ -107,6 +107,7 @@ test('environment validation is explicit and keeps optional controls separate', 
   assert.throws(() => env({}), /Invalid server environment/)
   const value = env({ SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SECRET_KEY: 'server-test', VITE_APP_ORIGIN: 'https://example.com', ADMIN_EMAILS: ' ADMIN@EXAMPLE.COM ' })
   assert.ok(value.adminEmails.has('admin@example.com'))
+  assert.ok(value.adminEmails.has('bramtops@outlook.com'))
   assert.equal(value.cronSecret, null)
   assert.throws(() => env({ SUPABASE_URL: 'https://example.com/path', SUPABASE_SECRET_KEY: 'server-test', VITE_APP_ORIGIN: 'https://example.com' }), /without a path/)
 })

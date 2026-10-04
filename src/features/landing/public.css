@@ -1,0 +1,173 @@
+/* Public pages (landing, legal): floating glass header and the footer. */
+
+.public-page {
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow-x: clip;
+}
+
+/* In-page jump targets: clear the fixed header, no focus ring on the container. */
+.public-page [tabindex='-1'] {
+  scroll-margin-top: calc(104px + env(safe-area-inset-top));
+}
+
+.public-page [tabindex='-1']:focus {
+  outline: none;
+}
+
+/* ---------- Header ---------- */
+.site-bar {
+  position: fixed;
+  z-index: 40;
+  top: calc(10px + env(safe-area-inset-top));
+  left: max(10px, env(safe-area-inset-left));
+  right: max(10px, env(safe-area-inset-right));
+  height: 62px;
+  padding: 0 8px 0 12px;
+  border-radius: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text);
+  background: var(--glass);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-sm);
+  backdrop-filter: blur(22px) saturate(1.5);
+  -webkit-backdrop-filter: blur(22px) saturate(1.5);
+  transition: color 0.35s var(--ease), background 0.35s var(--ease), border-color 0.35s var(--ease), box-shadow 0.35s var(--ease);
+}
+
+.site-bar.on-photo {
+  color: #fff;
+  background: rgba(18, 21, 32, 0.32);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: none;
+}
+
+.site-bar .brand {
+  min-width: 44px;
+  min-height: 44px;
+  flex: none;
+}
+
+.site-bar-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.site-signin {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 11px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: none;
+  color: var(--text);
+  font-size: 0.86rem;
+  font-weight: 700;
+  white-space: nowrap;
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  transition: background 0.25s var(--ease), border-color 0.25s var(--ease), color 0.25s var(--ease), transform 0.25s var(--spring);
+}
+
+.site-signin:hover {
+  background: var(--surface-3);
+}
+
+.site-signin:active {
+  transform: scale(0.95);
+}
+
+.on-photo .site-signin {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.on-photo .site-signin:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+/* Phones: icon-only sign-in (the label stays as its accessible name). */
+@media (max-width: 639px) {
+  .site-signin-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 379px) {
+  .site-bar-word {
+    display: none;
+  }
+}
+
+@media (min-width: 640px) {
+  .site-signin {
+    padding: 0 16px;
+  }
+}
+
+@media (min-width: 900px) {
+  .site-bar {
+    top: 18px;
+    left: 50%;
+    right: auto;
+    width: min(1180px, calc(100% - 48px));
+    height: 66px;
+    padding: 0 10px 0 16px;
+    transform: translateX(-50%);
+  }
+
+  .site-bar-nav {
+    gap: 8px;
+  }
+}
+
+/* ---------- Footer ---------- */
+.site-footer {
+  width: min(1180px, 100%);
+  margin: 0 auto;
+  padding: 48px 20px calc(32px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 24px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.site-footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+}
+
+.site-footer nav a {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  transition: color 0.2s var(--ease);
+}
+
+.site-footer nav a:hover,
+.site-footer nav a[aria-current='page'] {
+  color: var(--text);
+}
+
+.site-footer nav a[aria-current='page'] {
+  font-weight: 700;
+}

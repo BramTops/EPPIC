@@ -6,6 +6,7 @@ export default tseslint.config(
   {
     ignores: [
       'dist/**',
+      'design/**',
       'node_modules/**',
       'supabase/.branches/**',
       'supabase/.temp/**',

@@ -1,0 +1,334 @@
+/* Account page: profile, preferences, host invitations. Shared controls live in styles.css. */
+
+.account-page {
+  gap: 22px;
+}
+
+.account-grid {
+  display: grid;
+  align-items: start;
+  gap: 16px;
+}
+
+.account-col {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 16px;
+}
+
+.account-card {
+  min-width: 0;
+  padding: 18px;
+  display: grid;
+  gap: 16px;
+}
+
+.account-card-head {
+  display: grid;
+  gap: 4px;
+}
+
+.account-card-head h2 {
+  font-size: 1.05rem;
+}
+
+.account-card-head--row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.account-label {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+/* ---------- Profile ---------- */
+.account-profile {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 18px;
+  background:
+    radial-gradient(ellipse 80% 120% at 0% 0%, color-mix(in srgb, var(--violet-2) 16%, transparent), transparent 70%),
+    var(--surface);
+}
+
+.account-avatar {
+  width: 76px;
+  height: 76px;
+  font-size: 1.5rem;
+  letter-spacing: 0.02em;
+  box-shadow: var(--highlight), 0 0 0 4px var(--surface), 0 0 0 5px var(--line-strong), var(--glow-violet);
+}
+
+.account-profile-text {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.account-email {
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Preferences ---------- */
+.account-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+}
+
+.account-row {
+  min-height: 72px;
+  padding: 10px 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.account-row + .account-row {
+  border-top: 1px solid var(--line);
+}
+
+.account-row-icon {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  box-shadow: var(--highlight);
+}
+
+.account-row-icon--cyan { background: var(--grad-cyan); }
+.account-row-icon--violet { background: var(--grad-violet); }
+
+.account-row-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.account-row-text b {
+  font-size: 0.92rem;
+}
+
+.account-row-text small {
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.account-signout {
+  margin-top: 2px;
+}
+
+/* ---------- Invite ---------- */
+.account-invite {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.account-invite-head {
+  padding: 22px 18px;
+  border-radius: 0;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  box-shadow: none;
+}
+
+.account-orb {
+  width: 56px;
+  height: 56px;
+  margin: 8px;
+  box-shadow: inset 0 4px 14px rgba(0, 0, 0, 0.16), 0 0 0 7px rgba(255, 255, 255, 0.1);
+}
+
+.account-invite-head > div {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.account-invite-head h2 {
+  font-size: 1.2rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.account-invite-head p {
+  max-width: 46ch;
+  color: rgb(255 255 255 / 88%);
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.account-invite-body {
+  padding: 18px;
+  display: grid;
+  gap: 12px;
+}
+
+.account-invite-form {
+  display: grid;
+  gap: 10px;
+}
+
+.account-invite-form input {
+  min-width: 0;
+}
+
+.account-invite-form .btn {
+  flex: none;
+}
+
+.account-feedback:empty {
+  display: none;
+}
+
+/* ---------- Invitations ---------- */
+.account-invitations {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+}
+
+.account-invitation {
+  min-height: 64px;
+  padding: 10px 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.account-invitation + .account-invitation {
+  border-top: 1px solid var(--line);
+}
+
+.account-invitation-avatar {
+  width: 40px;
+  height: 40px;
+  font-size: 0.8rem;
+  box-shadow: var(--highlight);
+}
+
+.account-invitation.is-revoked .account-invitation-avatar {
+  background: linear-gradient(155deg, var(--surface-3), var(--surface-2));
+  color: var(--muted);
+  box-shadow: none;
+}
+
+.account-invitation.is-revoked .account-invitation-text b {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+
+.account-invitation-text {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.account-invitation-text b {
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.account-invitation-text small {
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 500;
+}
+
+.account-empty {
+  padding: 28px 16px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-md);
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  color: var(--muted);
+  text-align: center;
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.account-empty-art {
+  width: 52px;
+  height: 52px;
+  border-radius: 18px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: var(--grad-violet);
+  box-shadow: var(--highlight), var(--glow-violet);
+}
+
+@media (max-width: 420px) {
+  .account-profile {
+    gap: 14px;
+  }
+
+  .account-avatar {
+    width: 64px;
+    height: 64px;
+    font-size: 1.25rem;
+  }
+
+  .account-invite-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .account-invitation .chip {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+
+@media (min-width: 520px) {
+  .account-card {
+    padding: 22px;
+  }
+
+  .account-invite-head {
+    padding: 24px 22px;
+  }
+
+  .account-invite-body {
+    padding: 22px;
+  }
+
+  .account-invite-form {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+}
+
+@media (min-width: 900px) {
+  .account-grid {
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+    gap: 24px;
+  }
+
+  .account-col {
+    gap: 24px;
+  }
+}

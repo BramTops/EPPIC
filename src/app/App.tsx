@@ -3,7 +3,9 @@ import { lazy, Suspense, useEffect, type ComponentType, type LazyExoticComponent
 
 import { browserEnvironmentNames, validateBrowserEnvironment } from '../config/browser-env'
 import { I18nProvider, useI18n } from '../i18n'
+import { Icon } from '../ui/Icon'
 import { Link, usePath } from './router'
+import './app.css'
 
 // Every page is its own chunk: a guest opening a join link on a slow phone
 // downloads only the join page, not the host dashboard or admin tools.
@@ -18,6 +20,7 @@ const EventList = page(() => import('../features/host/EventListPage'))
 const EventEditor = page(() => import('../features/host/EventEditorPage'))
 const Photos = page(() => import('../features/host/PhotosPage'))
 const Account = page(() => import('../features/host/AccountPage'))
+const PhotosShortcut = page(() => import('../features/host/PhotosShortcutPage'))
 const Admin = page(() => import('../features/admin/AdminPage'))
 const Join = page(() => import('../features/join/JoinPage'))
 const Show = page(() => import('../features/show/ShowPage'))
@@ -34,24 +37,36 @@ const ROUTES: readonly [RegExp, Page, boolean][] = [
   [/^\/host\/events\/new$/, EventEditor, true],
   [/^\/host\/events\/([0-9a-f-]{36})$/, EventEditor, true],
   [/^\/host\/events\/([0-9a-f-]{36})\/photos$/, Photos, true],
+  [/^\/host\/photos$/, PhotosShortcut, true],
   [/^\/host\/account$/, Account, true],
   [/^\/admin$/, Admin, true],
 ]
 
+/** Branded pulse; fades in only after a short delay so fast chunk loads never flash it. */
 function Loading() {
   const { t } = useI18n()
-  return <p className="loading-copy centered-page">{t('common.loading')}</p>
+  return (
+    <div className="centered-page app-loading" role="status">
+      <span className="app-loading-mark" aria-hidden="true">
+        <span className="brand-mark">E</span>
+      </span>
+      <p className="loading-copy">{t('common.loading')}</p>
+    </div>
+  )
 }
 
 function NotFound() {
   const { t } = useI18n()
   return (
-    <main className="centered-page">
-      <section className="panel auth-panel">
+    <main className="centered-page app-state">
+      <section className="card app-state-card rise" aria-labelledby="not-found-title">
+        <span className="app-state-code gradient-text" aria-hidden="true">404</span>
         <p className="eyebrow">{t('notFound.eyebrow')}</p>
-        <h1 className="page-title">{t('notFound.title')}</h1>
-        <Link className="button-link" href="/">
-          {t('common.home')}
+        <h1 id="not-found-title" className="page-title">{t('notFound.title')}</h1>
+        <p className="lede compact">{t('notFound.body')}</p>
+        <Link className="btn btn--primary" href="/">
+          <Icon name="back" size="sm" />
+          {t('common.backHome')}
         </Link>
       </section>
     </main>
@@ -75,18 +90,34 @@ function Router() {
   return <Suspense fallback={<Loading />}>{route.auth ? <AuthProvider>{content}</AuthProvider> : content}</Suspense>
 }
 
+// Rendered outside I18nProvider (developer-facing), so the copy stays English.
 function ConfigurationPage({ issues }: Readonly<{ issues: readonly string[] }>) {
   return (
-    <main className="centered-page">
-      <section className="panel auth-panel">
+    <main className="centered-page app-state">
+      <section className="card app-state-card" aria-labelledby="configuration-title">
+        <span className="tile tile--coral app-state-icon" aria-hidden="true">
+          <Icon name="settings" />
+        </span>
         <p className="eyebrow">Configuration needed</p>
-        <h1 className="page-title">Set browser values</h1>
+        <h1 id="configuration-title" className="page-title">
+          Set <strong>browser values</strong>
+        </h1>
         <p className="lede compact">
-          Copy <code>.env.example</code> to <code>.env.local</code> and configure {browserEnvironmentNames.join(', ')}.
+          Copy <code>.env.example</code> to <code>.env.local</code> and configure{' '}
+          {browserEnvironmentNames.map((name, index) => (
+            <span key={name}>
+              {index ? ', ' : null}
+              <code>{name}</code>
+            </span>
+          ))}
+          .
         </p>
-        <ul className="issue-list">
+        <ul className="app-issues">
           {issues.map((issue) => (
-            <li key={issue}>{issue}</li>
+            <li key={issue}>
+              <Icon name="warning" size="sm" />
+              {issue}
+            </li>
           ))}
         </ul>
       </section>
