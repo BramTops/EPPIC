@@ -15,7 +15,7 @@ import type { Host } from './auth.js'
 import { allRows, db, must } from './db.js'
 import { env } from './env.js'
 import { HttpError, invalid, notFound } from './http.js'
-import { photoPath, remove, thumbPath } from './storage.js'
+import { photoPath, remove, signReads, thumbPath } from './storage.js'
 import * as read from './validate.js'
 
 // One mapping between API fields and columns keeps reads and writes in sync.
@@ -158,30 +158,49 @@ export async function eventForHost(host: Host, eventId: string): Promise<EventAc
   return { row, role }
 }
 
+/** Signed thumbnails per event id; a Storage outage leaves the list usable without covers. */
+async function coverUrls(covers: readonly { eventId: string; photoId: string }[]): Promise<Map<string, string>> {
+  if (covers.length === 0) return new Map()
+  const urls = await signReads(covers.map((cover) => thumbPath(cover.eventId, cover.photoId))).catch(() => [])
+  return new Map(covers.flatMap((cover, index) => (urls[index] ? [[cover.eventId, urls[index]] as const] : [])))
+}
+
 export async function listEvents(host: Host): Promise<EventSummary[]> {
   await assignRetention()
-  const select = 'id, owner_id, internal_name, public_title, timezone, starts_at, ends_at, enabled, delete_after, photos(count)'
+  // Two aliased embeds of photos: the pending count and the newest accepted photo as cover.
+  const select = 'id, owner_id, internal_name, public_title, public_subtitle, timezone, starts_at, ends_at, enabled, ' +
+    'delete_after, pending:photos(count), cover:photos(id)'
   const [owned, cohosted] = await Promise.all([
-    db().from('events').select(select).eq('owner_id', host.id).eq('photos.status', 'pending'),
-    db().from('event_cohosts').select(`events(${select})`).eq('email', host.email).eq('events.photos.status', 'pending'),
+    db().from('events').select(select).eq('owner_id', host.id)
+      .eq('pending.status', 'pending').eq('cover.status', 'accepted')
+      .order('created_at', { referencedTable: 'cover', ascending: false }).limit(1, { referencedTable: 'cover' }),
+    db().from('event_cohosts').select(`events(${select})`).eq('email', host.email)
+      .eq('events.pending.status', 'pending').eq('events.cover.status', 'accepted')
+      .order('created_at', { referencedTable: 'events.cover', ascending: false })
+      .limit(1, { referencedTable: 'events.cover' }),
   ])
-  type Row = EventRow & { photos: { count: number }[] }
+  type Row = EventRow & { pending: { count: number }[]; cover: { id: string }[] }
   const rows = [
     ...(must(owned) as unknown as Row[]),
     ...(must(cohosted) as unknown as { events: Row | null }[]).flatMap((grant) => (grant.events ? [grant.events] : [])),
-  ]
+  ].filter((row) => !expired(row))
+  const covers = await coverUrls(
+    rows.flatMap((row) => (row.cover[0] ? [{ eventId: row.id, photoId: row.cover[0].id }] : [])),
+  )
   return rows
-    .filter((row) => !expired(row))
     .map((row) => ({
       id: row.id,
       role: row.owner_id === host.id ? ('owner' as const) : ('cohost' as const),
       internalName: row.internal_name as string,
       publicTitle: row.public_title as string | null,
+      publicSubtitle: row.public_subtitle as string | null,
       timezone: row.timezone as string,
       startsAt: new Date(row.starts_at as string).toISOString(),
       endsAt: new Date(row.ends_at as string).toISOString(),
       enabled: row.enabled as boolean,
-      pendingCount: row.photos[0]?.count ?? 0,
+      pendingCount: row.pending[0]?.count ?? 0,
+      deleteAfter: row.delete_after ? new Date(row.delete_after).toISOString() : null,
+      coverUrl: covers.get(row.id) ?? null,
     }))
     .sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt))
 }

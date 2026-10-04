@@ -79,6 +79,10 @@ export type EventSummary = Readonly<{
   endsAt: string
   enabled: boolean
   pendingCount: number
+  publicSubtitle: string | null
+  deleteAfter: string | null
+  /** Signed thumbnail of the newest accepted photo; null when there is none. */
+  coverUrl: string | null
 }>
 
 export type EventDetail = EventSettings &
@@ -186,6 +190,18 @@ export type AdminStats = Readonly<{
     avgReadySeconds: number | null
   }>
   storageBytes: number
+  /** Configured photo-storage quota; the ring and the 80% retention pressure are relative to it. */
+  storageQuotaBytes: number
+}>
+
+export type AdminRange = 1 | 3 | 6 | 12
+
+/** One UTC day of photo activity; days without activity are omitted. */
+export type AdminDay = Readonly<{
+  day: string // YYYY-MM-DD
+  uploaded: number
+  accepted: number
+  rejected: number
 }>
 
 export type AdminHost = Readonly<{
@@ -195,6 +211,8 @@ export type AdminHost = Readonly<{
   lastSeenAt: string
   suspendedAt: string | null
   deletedAt: string | null
+  /** Events this host owns. */
+  eventCount: number
 }>
 
 export type AdminInvitation = Invitation & Readonly<{ invitedBy: string | null }>

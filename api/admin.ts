@@ -1,4 +1,6 @@
+import type { AdminRange } from '../shared/types.js'
 import {
+  daily,
   deleteAccount,
   events,
   hosts,
@@ -16,9 +18,13 @@ export default endpoint('admin', {
   async GET({ request, url }) {
     requireAdmin(await authenticate(request))
     const params = url.searchParams
+    const months = () =>
+      Number(read.oneOf(params.get('months') ?? '1', 'Months', ['1', '3', '6', '12'] as const)) as AdminRange
     switch (params.get('view')) {
       case 'stats':
-        return stats(Number(read.oneOf(params.get('months') ?? '1', 'Months', ['1', '3', '6'] as const)) as 1 | 3 | 6)
+        return stats(months())
+      case 'daily':
+        return daily(months())
       case 'hosts':
         return hosts((params.get('q') ?? '').trim().slice(0, 100))
       case 'invitations':

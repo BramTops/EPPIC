@@ -1,8 +1,10 @@
 import type {
   Account,
+  AdminDay,
   AdminEvent,
   AdminHost,
   AdminInvitation,
+  AdminRange,
   AdminStats,
   ApiErrorBody,
   ApiErrorCode,
@@ -128,7 +130,8 @@ export const api = {
   show: (token: string, cached: readonly { id: string; expiresAt: string }[], shown: readonly string[]) =>
     post<ShowSnapshot>('/api/show', { token, cached, shown }, false),
   admin: {
-    stats: (months: 1 | 3 | 6) => request<AdminStats>(`/api/admin?view=stats&months=${months}`, { auth: true }),
+    stats: (months: AdminRange) => request<AdminStats>(`/api/admin?view=stats&months=${months}`, { auth: true }),
+    daily: (months: AdminRange) => request<AdminDay[]>(`/api/admin?view=daily&months=${months}`, { auth: true }),
     hosts: (q: string) => request<AdminHost[]>(`/api/admin?view=hosts&q=${encodeURIComponent(q)}`, { auth: true }),
     invitations: () => request<AdminInvitation[]>('/api/admin?view=invitations', { auth: true }),
     events: () => request<AdminEvent[]>('/api/admin?view=events', { auth: true }),
