@@ -4,7 +4,7 @@ import test from 'node:test'
 import sharp from 'sharp'
 
 import exportEndpoint from '../api/export.js'
-import { deleteAccount } from '../server/admin.js'
+import { deleteAccount, setSuspended } from '../server/admin.js'
 import { allRows } from '../server/db.js'
 import { createEvent, endEvent, eventByToken, type EventAccess } from '../server/events.js'
 import { createTicket } from '../server/export.js'
@@ -208,6 +208,16 @@ test('account deletion blocks the profile before taking the owned-event snapshot
   })
   await deleteAccount(host.id)
   assert.ok(operations.indexOf('PATCH /rest/v1/profiles') < operations.indexOf('GET /rest/v1/events'))
+})
+
+test('setSuspended and deleteAccount reject modifying an administrator', async (context) => {
+  context.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+    const url = new URL(typeof input === 'string' ? input : (input as Request).url)
+    if (url.pathname === '/rest/v1/profiles') return jsonResponse([{ email: 'bramtops@outlook.com' }])
+    throw new Error(`Unexpected provider request: ${url.pathname}`)
+  })
+  await assert.rejects(setSuspended(host.id, true), (error: unknown) => typeof error === 'object' && error !== null && 'status' in error && error.status === 400)
+  await assert.rejects(deleteAccount(host.id), (error: unknown) => typeof error === 'object' && error !== null && 'status' in error && error.status === 400)
 })
 
 test('the event owner insertion guard becomes a useful access error', async (context) => {

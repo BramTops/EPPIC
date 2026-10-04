@@ -1,6 +1,7 @@
 import type { AdminEvent, AdminHost, AdminInvitation, AdminStats } from '../shared/types.js'
 import { allRows, db, must } from './db.js'
-import { notFound } from './http.js'
+import { env } from './env.js'
+import { invalid, notFound } from './http.js'
 import { purgeEvent } from './maintenance.js'
 
 const iso = (value: string | null | undefined) => (value ? new Date(value).toISOString() : null)
@@ -117,6 +118,12 @@ export async function deleteAccount(userId: string): Promise<void> {
   } | null
   if (!profile) throw notFound('Host not found.')
 
+  const profile = must(
+    await db().from('profiles').select('email').eq('user_id', userId).maybeSingle(),
+  ) as { email: string } | null
+  if (!profile) throw notFound('Host not found.')
+  if (env().adminEmails.has(profile.email)) throw invalid('Administrators cannot be suspended.')
+
   // Block access before the potentially slow Storage purge. Event insertion
   // locks this same profile row, so the following owned-event snapshot is complete.
   must(await db().from('profiles')
@@ -141,6 +148,7 @@ export async function revokeInvitation(email: string): Promise<void> {
       .update({ revoked_at: new Date().toISOString() })
       .eq('email', email)
       .is('revoked_at', null),
+  if (env().adminEmails.has(profile.email)) throw invalid('Administrators cannot be deleted.')
   )
 }
 

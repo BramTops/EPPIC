@@ -28,6 +28,7 @@ export type ApiErrorCode =
   | 'invalid_photo'
   | 'upload_failed'
   | 'export_unavailable'
+  | 'email_failed'
   | 'internal_error'
 
 export type ApiErrorBody = Readonly<{

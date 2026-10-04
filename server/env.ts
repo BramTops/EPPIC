@@ -1,5 +1,7 @@
 import { normalizeEmail } from '../shared/rules.js'
 
+export const MAIN_ADMIN_EMAIL = 'bramtops@outlook.com'
+
 export type ServerEnv = Readonly<{
   supabaseUrl: string
   supabaseSecretKey: string
@@ -8,6 +10,8 @@ export type ServerEnv = Readonly<{
   adminEmails: ReadonlySet<string>
   cronSecret: string | null
   sentryDsn: string | null
+  resendApiKey: string | null
+  resendFromEmail: string | null
   storageQuotaBytes: number
 }>
 
@@ -44,11 +48,14 @@ export function env(source: NodeJS.ProcessEnv = process.env): ServerEnv {
     supabaseUrl,
     supabaseSecretKey,
     appOrigin,
-    adminEmails: new Set(
-      (optional('ADMIN_EMAILS') ?? '').split(',').map(normalizeEmail).filter(Boolean),
-    ),
+    adminEmails: new Set([
+      MAIN_ADMIN_EMAIL,
+      ...(optional('ADMIN_EMAILS') ?? '').split(',').map(normalizeEmail).filter(Boolean),
+    ]),
     cronSecret: optional('CRON_SECRET'),
     sentryDsn: optional('SENTRY_DSN'),
+    resendApiKey: optional('RESEND_API_KEY'),
+    resendFromEmail: optional('RESEND_FROM_EMAIL'),
     // Supabase Free includes 1 GB of Storage.
     storageQuotaBytes: Number(optional('STORAGE_QUOTA_BYTES')) || 1024 ** 3,
   })
