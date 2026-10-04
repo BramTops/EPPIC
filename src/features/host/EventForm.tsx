@@ -14,6 +14,8 @@ import type { EventSettings } from '../../../shared/types'
 import { useI18n } from '../../i18n'
 import type { MessageKey } from '../../i18n/en'
 import { browserTimeZone, formatTime, fromLocalInput, timeZones, toLocalInput } from '../../lib/time'
+import { Icon, type IconName } from '../../ui/Icon'
+import './editor.css'
 
 // The form edits wall-clock times in the event timezone plus minute offsets.
 // Changing the timezone keeps the entered clock times; the UTC instants are
@@ -81,6 +83,13 @@ function fromForm(form: FormState): EventSettings {
   }
 }
 
+/** Comparable snapshot of the editable values. Availability is managed outside the form. */
+function snapshot(form: FormState): string {
+  const { enabled, ...rest } = form
+  void enabled
+  return JSON.stringify({ ...rest, publicTitle: rest.publicTitle ?? '', publicSubtitle: rest.publicSubtitle ?? '' })
+}
+
 function Field({ id, label, help, children }: Readonly<{ id?: string; label: string; help?: string; children: ReactNode }>) {
   return (
     <div className="field">
@@ -91,18 +100,71 @@ function Field({ id, label, help, children }: Readonly<{ id?: string; label: str
   )
 }
 
+type Tone = 'coral' | 'violet' | 'cyan' | 'green' | 'amber'
+
+/** A titled card; the fieldset keeps the group semantics, the legend is its visible header. */
+function Section({
+  icon,
+  tone,
+  title,
+  disabled,
+  children,
+}: Readonly<{ icon: IconName; tone: Tone; title: string; disabled?: boolean; children: ReactNode }>) {
+  return (
+    <fieldset className="panel form-card" disabled={disabled}>
+      <legend className="form-card-head">
+        <span className={`form-card-icon form-card-icon--${tone}`} aria-hidden="true">
+          <Icon name={icon} size="sm" />
+        </span>
+        {title}
+      </legend>
+      <div className="form-card-body">{children}</div>
+    </fieldset>
+  )
+}
+
+function Switch({
+  icon,
+  label,
+  checked,
+  disabled,
+  onChange,
+}: Readonly<{ icon: IconName; label: string; checked: boolean; disabled: boolean; onChange: (checked: boolean) => void }>) {
+  return (
+    <label className="switch-row">
+      <Icon name={icon} size="sm" />
+      <span>{label}</span>
+      <input
+        type="checkbox"
+        role="switch"
+        className="switch"
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+    </label>
+  )
+}
+
+const INVITE_ICONS: Record<InviteMode, IconName> = { url: 'link', qr: 'qr', both: 'sparkle', hidden: 'x' }
+
 type Props = Readonly<{
   initial: EventSettings
   scheduleLocked: boolean
   busy: boolean
   submitLabel: string
   onSubmit: (settings: EventSettings) => void
+  /** Managing an existing event: tracks unsaved changes; true right after a successful save. */
+  saved?: boolean
 }>
 
-export function EventForm({ initial, scheduleLocked, busy, submitLabel, onSubmit }: Props) {
+export function EventForm({ initial, scheduleLocked, busy, submitLabel, onSubmit, saved }: Props) {
   const { t, locale } = useI18n()
   const [form, setForm] = useState(() => toForm(initial))
+  const [baseline] = useState(() => snapshot(toForm(initial)))
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((current) => ({ ...current, [key]: value }))
+  const managing = saved !== undefined
+  const dirty = managing && snapshot(form) !== baseline
 
   const duration = (minutes: number) => t('form.durationValue', { hours: Math.floor(minutes / 60), minutes: minutes % 60 })
   const clock = (offset: number) => {
@@ -141,20 +203,28 @@ export function EventForm({ initial, scheduleLocked, busy, submitLabel, onSubmit
   }
 
   const styleOptions = TEXT_STYLES.map((style) => (
-      <option key={style} value={style}>
-        {t(`style.${style}` as MessageKey)}
-      </option>
-    ))
+    <option key={style} value={style}>
+      {t(`style.${style}` as MessageKey)}
+    </option>
+  ))
   const effectOptions = TEXT_EFFECTS.map((effect) => (
     <option key={effect} value={effect}>
       {t(`effect.${effect}` as MessageKey)}
     </option>
   ))
 
+  const share = (minutes: number) => `${(Math.max(0, minutes) / Math.max(1, form.durationMinutes)) * 100}%`
+  const status = busy
+    ? { tone: 'busy', icon: 'clock' as const, text: t('common.saving') }
+    : dirty
+      ? { tone: 'dirty', icon: 'edit' as const, text: t('editor.unsaved') }
+      : saved
+        ? { tone: 'saved', icon: 'check' as const, text: t('editor.saved') }
+        : { tone: 'clean', icon: 'check' as const, text: t('editor.noChanges') }
+
   return (
-    <form onSubmit={submit} className="panel stack-form event-form">
-      <fieldset>
-        <legend>{t('form.details')}</legend>
+    <form onSubmit={submit} className="event-form">
+      <Section icon="edit" tone="coral" title={t('form.details')}>
         <Field id="internal-name" label={t('form.internalName')} help={t('form.internalNameHelp')}>
           <input
             id="internal-name"
@@ -180,40 +250,46 @@ export function EventForm({ initial, scheduleLocked, busy, submitLabel, onSubmit
             onChange={(event) => set('publicSubtitle', event.target.value)}
           />
         </Field>
-      </fieldset>
+      </Section>
 
-      <fieldset disabled={scheduleLocked}>
-        <legend>{t('form.schedule')}</legend>
-        {scheduleLocked ? <p className="field-help">{t('form.scheduleLocked')}</p> : null}
-        <Field id="timezone" label={t('form.timezone')}>
-          <input
-            id="timezone"
-            list="timezones"
-            required
-            value={form.timezone}
-            onChange={(event) => {
-              event.target.form?.querySelector<HTMLInputElement>('#starts-at')?.setCustomValidity('')
-              set('timezone', event.target.value)
-            }}
-          />
-          <datalist id="timezones">
-            {timeZones().map((zone) => (
-              <option key={zone} value={zone} />
-            ))}
-          </datalist>
-        </Field>
-        <Field id="starts-at" label={t('form.start')}>
-          <input
-            id="starts-at"
-            type="datetime-local"
-            required
-            value={form.startLocal}
-            onChange={(event) => {
-              event.target.setCustomValidity('')
-              set('startLocal', event.target.value)
-            }}
-          />
-        </Field>
+      <Section icon="calendar" tone="violet" title={t('form.schedule')} disabled={scheduleLocked}>
+        {scheduleLocked ? (
+          <p className="form-card-note">
+            <Icon name="lock" size="sm" />
+            {t('form.scheduleLocked')}
+          </p>
+        ) : null}
+        <div className="field-pair">
+          <Field id="timezone" label={t('form.timezone')}>
+            <input
+              id="timezone"
+              list="timezones"
+              required
+              value={form.timezone}
+              onChange={(event) => {
+                event.target.form?.querySelector<HTMLInputElement>('#starts-at')?.setCustomValidity('')
+                set('timezone', event.target.value)
+              }}
+            />
+            <datalist id="timezones">
+              {timeZones().map((zone) => (
+                <option key={zone} value={zone} />
+              ))}
+            </datalist>
+          </Field>
+          <Field id="starts-at" label={t('form.start')}>
+            <input
+              id="starts-at"
+              type="datetime-local"
+              required
+              value={form.startLocal}
+              onChange={(event) => {
+                event.target.setCustomValidity('')
+                set('startLocal', event.target.value)
+              }}
+            />
+          </Field>
+        </div>
         <Field
           id="duration"
           label={`${t('form.duration')}: ${duration(form.durationMinutes)}`}
@@ -229,6 +305,21 @@ export function EventForm({ initial, scheduleLocked, busy, submitLabel, onSubmit
             onChange={(event) => setDuration(Number(event.target.value))}
           />
         </Field>
+
+        {/* The event envelope with the guest upload window highlighted inside it. */}
+        <div className="window-bar" aria-hidden="true">
+          <span
+            style={{
+              left: share(form.uploadOpenMinutes),
+              width: share(form.uploadCloseMinutes - form.uploadOpenMinutes),
+            }}
+          />
+        </div>
+        <div className="window-ends" aria-hidden="true">
+          <span>{clock(0)}</span>
+          <span>{clock(form.durationMinutes)}</span>
+        </div>
+
         <Field id="upload-open" label={t('form.uploadsOpen', { time: clock(form.uploadOpenMinutes) })}>
           <input
             id="upload-open"
@@ -255,10 +346,9 @@ export function EventForm({ initial, scheduleLocked, busy, submitLabel, onSubmit
             onChange={(event) => set('uploadCloseMinutes', Number(event.target.value))}
           />
         </Field>
-      </fieldset>
+      </Section>
 
-      <fieldset>
-        <legend>{t('form.guests')}</legend>
+      <Section icon="shield" tone="green" title={t('form.moderation')}>
         {(['automatic', 'manual'] as const satisfies readonly ModerationMode[]).map((mode) => (
           <label className="radio-row" key={mode}>
             <input
@@ -273,29 +363,31 @@ export function EventForm({ initial, scheduleLocked, busy, submitLabel, onSubmit
             </span>
           </label>
         ))}
-        <label className="radio-row">
-          <input
-            type="checkbox"
+      </Section>
+
+      <Section icon="camera" tone="cyan" title={t('form.guests')}>
+        <div className="switch-list">
+          <Switch
+            icon="camera"
+            label={t('form.allowCamera')}
             checked={form.allowCamera}
             disabled={form.allowCamera && !form.allowLibrary}
-            onChange={(event) => set('allowCamera', event.target.checked)}
+            onChange={(checked) => set('allowCamera', checked)}
           />
-          <span>{t('form.allowCamera')}</span>
-        </label>
-        <label className="radio-row">
-          <input
-            type="checkbox"
+          <Switch
+            icon="image"
+            label={t('form.allowLibrary')}
             checked={form.allowLibrary}
             disabled={form.allowLibrary && !form.allowCamera}
-            onChange={(event) => set('allowLibrary', event.target.checked)}
+            onChange={(checked) => set('allowLibrary', checked)}
           />
-          <span>{t('form.allowLibrary')}</span>
-        </label>
+        </div>
         <div className="field-pair">
           <Field id="cooldown" label={t('form.cooldown')}>
             <input
               id="cooldown"
               type="number"
+              inputMode="numeric"
               min={LIMITS.guestCooldownSeconds.min}
               max={LIMITS.guestCooldownSeconds.max}
               required
@@ -307,6 +399,7 @@ export function EventForm({ initial, scheduleLocked, busy, submitLabel, onSubmit
             <input
               id="photo-limit"
               type="number"
+              inputMode="numeric"
               min={LIMITS.guestPhotoLimit.min}
               max={LIMITS.guestPhotoLimit.max}
               required
@@ -315,29 +408,26 @@ export function EventForm({ initial, scheduleLocked, busy, submitLabel, onSubmit
             />
           </Field>
         </div>
-      </fieldset>
+      </Section>
 
-      <fieldset>
-        <legend>{t('form.slideshow')}</legend>
-        <Field id="slide-seconds" label={t('form.slideSeconds', { seconds: form.slideSeconds })}>
-          <input
-            id="slide-seconds"
-            type="range"
-            min={LIMITS.slideSeconds.min}
-            max={LIMITS.slideSeconds.max}
-            value={form.slideSeconds}
-            onChange={(event) => set('slideSeconds', Number(event.target.value))}
-          />
-        </Field>
-        <Field id="invite-mode" label={t('form.invite')} help={t('form.inviteHelp')}>
-          <select id="invite-mode" value={form.inviteMode} onChange={(event) => set('inviteMode', event.target.value as InviteMode)}>
-            {INVITE_MODES.map((mode) => (
-              <option key={mode} value={mode}>
-                {t(`invite.${mode}` as MessageKey)}
-              </option>
-            ))}
-          </select>
-        </Field>
+      <Section icon="screen" tone="amber" title={t('form.slideshow')}>
+        <div className="display-preview" aria-hidden="true">
+          <span className="chip chip--glass display-preview-tag">{t('form.preview')}</span>
+          <span className={`show-text show-text--${form.titleStyle} show-effect--${form.titleEffect}`}>
+            {form.publicTitle || t('form.previewTitle')}
+          </span>
+          <span className={`show-text show-text--sub show-text--${form.subtitleStyle} show-effect--${form.subtitleEffect}`}>
+            {form.publicSubtitle || t('form.previewSubtitle')}
+          </span>
+          {form.inviteMode !== 'hidden' ? (
+            <span className="display-preview-invite">
+              {form.inviteMode !== 'url' ? <Icon name="qr" /> : null}
+              {form.inviteMode !== 'qr' ? <Icon name="link" size="sm" /> : null}
+            </span>
+          ) : null}
+          <span className="display-preview-progress" style={{ animationDuration: `${form.slideSeconds}s` }} />
+        </div>
+
         <div className="field-pair">
           <Field id="title-style" label={t('form.titleStyle')}>
             <select id="title-style" value={form.titleStyle} onChange={(event) => set('titleStyle', event.target.value as TextStyle)}>
@@ -368,19 +458,45 @@ export function EventForm({ initial, scheduleLocked, busy, submitLabel, onSubmit
             </select>
           </Field>
         </div>
-        <div className="style-preview" aria-hidden="true">
-          <span className={`show-text show-text--${form.titleStyle} show-effect--${form.titleEffect}`}>
-            {form.publicTitle || t('form.previewTitle')}
-          </span>
-          <span className={`show-text show-text--sub show-text--${form.subtitleStyle} show-effect--${form.subtitleEffect}`}>
-            {form.publicSubtitle || t('form.previewSubtitle')}
-          </span>
-        </div>
-      </fieldset>
 
-      <button type="submit" disabled={busy}>
-        {busy ? t('common.saving') : submitLabel}
-      </button>
+        <Field id="slide-seconds" label={t('form.slideSeconds', { seconds: form.slideSeconds })}>
+          <input
+            id="slide-seconds"
+            type="range"
+            min={LIMITS.slideSeconds.min}
+            max={LIMITS.slideSeconds.max}
+            value={form.slideSeconds}
+            onChange={(event) => set('slideSeconds', Number(event.target.value))}
+          />
+        </Field>
+
+        <fieldset className="plain-fieldset">
+          <legend>{t('form.invite')}</legend>
+          <p className="field-help">{t('form.inviteHelp')}</p>
+          <div className="choice-grid">
+            {INVITE_MODES.map((mode) => (
+              <label key={mode} className="radio-row choice">
+                <input type="radio" name="invite-mode" checked={form.inviteMode === mode} onChange={() => set('inviteMode', mode)} />
+                <Icon name={INVITE_ICONS[mode]} size="sm" />
+                <span>{t(`invite.${mode}` as MessageKey)}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      </Section>
+
+      <div className={`save-bar glass${managing ? '' : ' save-bar--create'}`}>
+        {managing ? (
+          <p className={`save-status save-status--${status.tone}`} role="status" aria-live="polite">
+            <Icon name={status.icon} size="sm" />
+            <span>{status.text}</span>
+          </p>
+        ) : null}
+        <button type="submit" className="btn btn--primary" disabled={busy || (managing && !dirty)}>
+          {busy ? <span className="save-spinner" aria-hidden="true" /> : <Icon name="check" size="sm" />}
+          {busy ? t('common.saving') : submitLabel}
+        </button>
+      </div>
     </form>
   )
 }
