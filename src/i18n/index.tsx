@@ -67,7 +67,6 @@ export function LanguageSwitch() {
         <button
           key={option}
           type="button"
-          className="text-button"
           aria-pressed={lang === option}
           onClick={() => setLang(option)}
         >
