@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 
 import { eventPhase } from '../../../shared/rules'
 import { pickNextSlide } from '../../../shared/scheduler'
@@ -7,19 +7,40 @@ import { useHash } from '../../app/router'
 import { useI18n } from '../../i18n'
 import { api, ApiError } from '../../lib/api'
 import { formatTime } from '../../lib/time'
+import { Icon } from '../../ui/Icon'
 import { QrCode } from '../../ui/QrCode'
+import { useForcedTheme } from '../../ui/theme'
+import './show.css'
 
 type CachedPhoto = ShowPhoto & Readonly<{ url: string; expiresAt: string }>
-type Layers = Readonly<{ a: string | null; b: string | null; front: 'a' | 'b' }>
+type ShowImageStyle = CSSProperties & Readonly<{ '--drift'?: string; '--ratio'?: number }>
+/** A decoded slide: its aspect ratio decides cover vs contained, `seq` restarts per-slide animations. */
+type Slide = Readonly<{ url: string; ratio: number; seq: number }>
+type Layers = Readonly<{ a: Slide | null; b: Slide | null; front: 'a' | 'b' }>
 
 const POLL_MS = 4_000
 const OFFLINE_WARNING_MS = 15_000
+const IDLE_CURSOR_MS = 3_000
+// Photos within ~15% of the screen's aspect ratio fill it (slight crop); others are contained on a blurred copy.
+const COVER_TOLERANCE = 0.15
+
+function emphasise(text: string): ReactNode {
+  const at = text.trimEnd().lastIndexOf(' ')
+  if (at <= 0) return <strong>{text}</strong>
+  return (
+    <>
+      {text.slice(0, at + 1)}
+      <strong>{text.slice(at + 1)}</strong>
+    </>
+  )
+}
 
 // The snapshot is authoritative: photos missing from a successful poll leave
 // the rotation, while a failed poll changes nothing and playback continues
 // from the in-memory cache.
 export default function ShowPage() {
   const token = useHash()
+  useForcedTheme('dark')
   return <EventShow key={token} token={token} />
 }
 
@@ -30,6 +51,8 @@ function EventShow({ token }: Readonly<{ token: string }>) {
   const [offlineSince, setOfflineSince] = useState<number | null>(null)
   const [now, setNow] = useState(Date.now)
   const [layers, setLayers] = useState<Layers>({ a: null, b: null, front: 'a' })
+  const [screenRatio, setScreenRatio] = useState(() => window.innerWidth / window.innerHeight)
+  const [idle, setIdle] = useState(false)
   const photos = useRef(new Map<string, CachedPhoto>())
   const history = useRef<string[]>([])
   const shownSincePoll = useRef<string[]>([])
@@ -38,6 +61,7 @@ function EventShow({ token }: Readonly<{ token: string }>) {
   const clockSkew = useRef(0)
   const playing = useRef(false)
   const advancing = useRef(false)
+  const sequence = useRef(0)
 
   const advance = useCallback(async () => {
     if (!playing.current || advancing.current) return
@@ -65,7 +89,8 @@ function EventShow({ token }: Readonly<{ token: string }>) {
     history.current = [...history.current, photo.id].slice(-50)
     shownSincePoll.current.push(photo.id)
     photos.current.set(photo.id, { ...photo, displayCount: photo.displayCount + 1, lastShownAt: new Date().toISOString() })
-    setLayers((value) => (value.front === 'a' ? { ...value, b: photo.url, front: 'b' } : { ...value, a: photo.url, front: 'a' }))
+    const slide: Slide = { url: photo.url, ratio: image.naturalWidth / image.naturalHeight || 16 / 9, seq: ++sequence.current }
+    setLayers((value) => (value.front === 'a' ? { ...value, b: slide, front: 'b' } : { ...value, a: slide, front: 'a' }))
     } finally {
       advancing.current = false
     }
@@ -175,17 +200,39 @@ function EventShow({ token }: Readonly<{ token: string }>) {
     }
   }, [])
 
+  // Track the screen shape (cover vs contained) and hide the cursor once the pointer rests.
+  useEffect(() => {
+    let timer = window.setTimeout(() => setIdle(true), IDLE_CURSOR_MS)
+    const resize = () => setScreenRatio(window.innerWidth / window.innerHeight)
+    const wake = () => {
+      setIdle(false)
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => setIdle(true), IDLE_CURSOR_MS)
+    }
+    window.addEventListener('resize', resize)
+    window.addEventListener('pointermove', wake)
+    window.addEventListener('pointerdown', wake)
+    window.addEventListener('keydown', wake)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('resize', resize)
+      window.removeEventListener('pointermove', wake)
+      window.removeEventListener('pointerdown', wake)
+      window.removeEventListener('keydown', wake)
+    }
+  }, [])
+
   const display = snapshot?.display
   const hasPhoto = live && (layers.a !== null || layers.b !== null)
+  const front = layers[layers.front]
+  const fills = (slide: Slide) => Math.abs(Math.log(slide.ratio / screenRatio)) < COVER_TOLERANCE
+  const slideSeconds = display?.slideSeconds ?? 8
+
   const title = display?.publicTitle ? (
-    <h1 className={`show-overlay show-overlay--title show-text show-text--${display.titleStyle} show-effect--${display.titleEffect}`}>
-      {display.publicTitle}
-    </h1>
+    <h1 className={`show-title show-text show-text--${display.titleStyle} show-effect--${display.titleEffect}`}>{display.publicTitle}</h1>
   ) : null
   const subtitle = display?.publicSubtitle ? (
-    <p
-      className={`show-overlay show-overlay--subtitle show-text show-text--sub show-text--${display.subtitleStyle} show-effect--${display.subtitleEffect}`}
-    >
+    <p className={`show-subtitle show-text show-text--sub show-text--${display.subtitleStyle} show-effect--${display.subtitleEffect}`}>
       {display.publicSubtitle}
     </p>
   ) : null
@@ -197,43 +244,88 @@ function EventShow({ token }: Readonly<{ token: string }>) {
   else if (phase === 'ended') message = t('show.thanks')
   else if (!hasPhoto) message = t('show.waiting')
 
+  const inviteMode = snapshot?.display.inviteMode
+  const joinUrl = live ? snapshot?.joinUrl : null
+
   return (
     <main
-      className="show-page"
+      className="show"
+      data-idle={idle}
+      data-fit={hasPhoto && front && !fills(front) ? 'contain' : 'cover'}
       onClick={() => !document.fullscreenElement && document.documentElement.requestFullscreen?.().catch(() => undefined)}
     >
-      {(['a', 'b'] as const).map((layer) =>
-        layers[layer] ? (
-          <img
-            key={layer}
-            className={`show-photo${live && layers.front === layer ? ' is-front' : ''}`}
-            src={layers[layer]!}
-            alt=""
-          />
-        ) : null,
-      )}
+      {/* Both layers stay mounted so the incoming one always fades in over the outgoing one. */}
+      {(['a', 'b'] as const).map((layer) => {
+        const slide = layers[layer]
+        const cover = slide ? fills(slide) : false
+        return (
+          <div key={layer} className={`show-slide${live && layers.front === layer ? ' is-front' : ''}`} aria-hidden="true">
+            {slide && !cover ? <img key={`b${slide.seq}`} className="show-backdrop" src={slide.url} alt="" /> : null}
+            {slide ? (
+              <img
+                key={`p${slide.seq}`}
+                className={cover ? `show-photo show-photo--cover show-photo--drift${slide.seq % 2}` : 'show-photo show-photo--contain'}
+                style={
+                  (cover
+                    ? { '--drift': `${slideSeconds + 3}s` }
+                    : { '--ratio': slide.ratio }) as ShowImageStyle
+                }
+                src={slide.url}
+                alt=""
+              />
+            ) : null}
+          </div>
+        )
+      })}
+      <div className="show-vignette" aria-hidden="true" />
 
       {message ? (
-        <section className="show-message" role="status">
-          <p className="eyebrow">EPPIC</p>
-          <p className="show-message-text">{message}</p>
-        </section>
+        <>
+          <div className="show-glow" aria-hidden="true" />
+          <section className="show-message" role="status">
+            <span className="brand">
+              <span className="brand-mark" aria-hidden="true">
+                E
+              </span>
+              <span>EPPIC</span>
+            </span>
+            <p className="show-message-text">{emphasise(message)}</p>
+          </section>
+        </>
       ) : null}
 
-      {!unavailable ? title : null}
-      {!unavailable ? subtitle : null}
+      {!unavailable && (title || subtitle) ? (
+        <header className="show-heading">
+          {title}
+          {subtitle}
+        </header>
+      ) : null}
 
-      {live && snapshot?.joinUrl ? (
-        <aside className="show-overlay show-overlay--invite">
-          {snapshot.display.inviteMode !== 'url' ? <QrCode value={snapshot.joinUrl} label={t('show.inviteQr')} /> : null}
-          <span>{t('show.invite')}</span>
-          {snapshot.display.inviteMode !== 'qr' ? <span className="show-invite-url">{snapshot.joinUrl.replace(/^https?:\/\//, '')}</span> : null}
+      {joinUrl ? (
+        <aside className={`show-invite show-invite--${inviteMode}`}>
+          {inviteMode !== 'url' ? (
+            <div className="show-qr">
+              <QrCode value={joinUrl} label={t('show.inviteQr')} />
+            </div>
+          ) : null}
+          <div className="show-invite-text">
+            <b>{t('show.invite')}</b>
+            <span className="show-invite-hint">{t(inviteMode === 'url' ? 'show.inviteHintUrl' : 'show.inviteHint')}</span>
+            {inviteMode !== 'qr' ? <span className="show-invite-url">{joinUrl.replace(/^https?:\/\//, '')}</span> : null}
+          </div>
         </aside>
       ) : null}
 
+      {hasPhoto && front ? (
+        <div className="show-progress" aria-hidden="true">
+          <span key={front.seq} style={{ animationDuration: `${slideSeconds}s` }} />
+        </div>
+      ) : null}
+
       {offlineSince && now - offlineSince > OFFLINE_WARNING_MS ? (
-        <span className="show-offline" role="status" aria-label={t('show.offline')} title={t('show.offline')}>
-          ⚠
+        <span className="chip chip--glass show-offline" role="status" aria-label={t('show.offline')} title={t('show.offline')}>
+          <Icon name="wifiOff" size="sm" />
+          {t('show.reconnecting')}
         </span>
       ) : null}
     </main>
